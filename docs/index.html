@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Radar Fútbol</title>
+<meta name="theme-color" content="#0c3d2c">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="w">
+  <div class="top"><div class="l">
+    <svg class="logo" viewBox="0 0 34 34" aria-hidden="true"><rect x="1.5" y="6" width="31" height="22" rx="3" fill="none" stroke="var(--acc)" stroke-width="2"/><line x1="17" y1="6" x2="17" y2="28" stroke="var(--acc)" stroke-width="2"/><circle cx="17" cy="17" r="4.5" fill="none" stroke="var(--acc)" stroke-width="2"/></svg>
+    <h1>Radar Fútbol</h1>
+  </div><button class="th" id="th" data-act="theme" aria-label="Cambiar tema claro u oscuro">🌓</button></div>
+  <span class="pill" id="pill">Cargando…</span>
+</header>
+<main class="w"><div class="soon" id="soon" aria-live="polite"></div><section class="hero" id="hero" aria-label="Pick del día"></section></main>
+<nav>
+  <div class="w">
+    <div class="tabs" role="tablist">
+      <button class="tab" role="tab" data-tab="p" aria-selected="true">Partidos</button>
+      <button class="tab" role="tab" data-tab="k" aria-selected="false">Picks</button>
+      <button class="tab" role="tab" data-tab="a" aria-selected="false">Analizar</button>
+      <button class="tab" role="tab" data-tab="r" aria-selected="false">Historial</button>
+      <button class="tab" role="tab" data-tab="i" aria-selected="false">Info</button>
+    </div>
+  </div>
+</nav>
+<div class="w" id="fbar">
+  <div class="chips" id="chips"></div>
+  <div class="flt" id="flt">
+    <input id="q" type="search" placeholder="Buscar equipo…" aria-label="Buscar equipo" autocomplete="off">
+    <div class="fr">
+      <button class="chip" data-range="all" aria-pressed="true">Todos</button><button class="chip" data-range="hoy" aria-pressed="false">Hoy</button><button class="chip" data-range="man" aria-pressed="false">Mañana</button>
+      <button class="chip" data-act="tg" data-k="vo" aria-pressed="false">Con valor</button><button class="chip" data-act="tg" data-k="ib" aria-pressed="false">Con bajas</button>
+    </div>
+  </div>
+</div>
+<main class="w" id="view"></main>
+<div class="bar" id="bar" hidden><div class="w"><div class="i" id="bi"></div><button class="btn g" data-act="clear" aria-label="Vaciar combinada">✕</button><button class="btn" data-act="toan">Analizar</button></div></div>
+<div class="sheet" id="sheet" hidden role="dialog" aria-modal="true" aria-label="Ficha del partido"><div class="sp" id="sp"></div></div>
+<script src="app.js"></script>
+</body>
+</html>
