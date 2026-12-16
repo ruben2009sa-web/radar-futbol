@@ -335,3 +335,16 @@ nav{position:sticky;top:0;z-index:6;background:var(--card);border-bottom:1px sol
 .row{background:var(--card);border-radius:14px;box-shadow:0 1px 2px rgba(20,24,40,.06);border:0}
 .stats,.stat{background:var(--card)}
 .fl{border-radius:5px}
+
+/* ===== análisis ===== */
+.ac{display:flex;flex-direction:column;align-items:center;margin:-2px 0 6px}
+.radar{width:100%;max-width:340px}
+.rlg{display:flex;gap:16px;font-size:12px;color:var(--mute);margin:-4px 0 4px}
+.rlg i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px}
+.as{padding:12px 0;border-top:1px solid var(--line)}
+.as h5{margin:0 0 6px;font:700 15px var(--f1)}
+.as p{margin:6px 0;font-size:14px;line-height:1.5;color:var(--ink)}
+.as p.cn{color:var(--mute);font-size:12px}
+.cv1{margin-top:10px}.cv1>b{display:block;font:600 13px var(--f1);color:var(--acc);margin-bottom:2px}
+.cv1 div{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:14px}
+.cv1 i{font-style:normal;color:var(--mute);white-space:nowrap}

@@ -204,6 +204,28 @@ def trends(gs, nm, n=8):
     return [dict(o, tm=nm) for o in out[:5]]
 
 
+def sstat(gs):
+    n = len(gs)
+    if not n:
+        return None
+    f = lambda k: sum(x[k] for x in gs) / n
+    return {'n': n, 'gf': round(f('gf'), 2), 'ga': round(f('ga'), 2),
+            'o25': round(sum(x['gf'] + x['ga'] > 2 for x in gs) / n, 2), 'bt': round(sum(x['gf'] > 0 and x['ga'] > 0 for x in gs) / n, 2),
+            'cs': round(sum(x['ga'] == 0 for x in gs) / n, 2), 'fts': round(sum(x['gf'] == 0 for x in gs) / n, 2),
+            'c': round(f('c'), 1), 't': round(f('t'), 1),
+            'pts': round(sum(3 if x['gf'] > x['ga'] else 1 if x['gf'] == x['ga'] else 0 for x in gs) / n, 2)}
+
+
+def lg_stat(rows):
+    n = len(rows)
+    if not n:
+        return None
+    return {'n': n, 'g': round(sum(r['g'][0] + r['g'][1] for r in rows) / n, 2),
+            'o25': round(sum(r['g'][0] + r['g'][1] > 2 for r in rows) / n, 2),
+            'bt': round(sum(r['g'][0] > 0 and r['g'][1] > 0 for r in rows) / n, 2),
+            'c': round(sum(r['c'][0] + r['c'][1] for r in rows) / n, 1), 't': round(sum(r['t'][0] + r['t'][1] for r in rows) / n, 1)}
+
+
 def attach(up, now, get=None, tables=None):
     """Añade m['st'] y m['tb'] (y m['cr'] si no lo puso API-Football). Devuelve el texto de estado."""
     by_lg = {}
@@ -248,6 +270,10 @@ def attach(up, now, get=None, tables=None):
                 gh, ga_ = games(rows, kk[0]), games(rows, kk[1])
                 m['rc'] = {side: [[x['d'].strftime('%d/%m'), 'L' if x['home'] else 'V', x['rv'], x['gf'], x['ga']] for x in g[-8:]] for side, g in (('h', gh), ('a', ga_))}
                 m['tr'] = {'h': trends(gh, m['hn']), 'a': trends(ga_, m['an'])}
+                cr_rows = rows[-cur:] if cur else []
+                ch, ca = games(cr_rows, kk[0]), games(cr_rows, kk[1])
+                m['pf'] = {'h': {'a': sstat(ch), 'v': sstat([g for g in ch if g['home']])},
+                           'a': {'a': sstat(ca), 'v': sstat([g for g in ca if not g['home']])}, 'lg': lg_stat(cr_rows)}
             m['st'] = f
             n_ok += 1
             if not m.get('cr'):

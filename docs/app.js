@@ -188,7 +188,7 @@ function sheetHtml(m){
   const d=m.d||{},sr=D.src||{};
   let h='<button class="sx" data-act="close" aria-label="Cerrar">✕</button><div class="shl"><span class="dot" style="background:'+L(m.lg).c+'"></span>'+L(m.lg).n+' · '+dlab(dkey(m.t)).replace(/^./,c=>c.toUpperCase())+'</div><div class="shm"><div class="sht">'+crest(m.hc||tcr(m.lg,m.hn),m.hn,52)+'<b>'+esc(m.hn)+'</b></div><div class="shc"><b>'+hm(m.t)+'</b><small>'+cdTxt(m).replace(/^ · /,'')+'</small></div><div class="sht">'+crest(m.ac||tcr(m.lg,m.an),m.an,52)+'<b>'+esc(m.an)+'</b></div></div>';
   if(m.p)h+='<div class="sec">'+probBar(m)+(m.xg?'<div class="cl"><span class="tag n">Goles esperados '+f1(m.xg[0])+' – '+f1(m.xg[1])+'</span><span class="tag n">Marcador más probable '+m.ml[0]+'–'+m.ml[1]+'</span></div>':'')+'<p class="cn">Cuota justa: local '+f2(1/m.p[0])+' · empate '+f2(1/m.p[1])+' · visita '+f2(1/m.p[2])+'</p></div>';
-  h+=verdict(m)+statTabs(m);
+  h+=statTabs(m);
   /* cuotas */
   if(m.od){
     const E=edges(m);
@@ -278,7 +278,13 @@ function compareHtml(m){
       const a=st[x[0]].fh[x[2]],b=st[x[0]].fa[x[2]];h+=cmpRow(x[1],a,b,f1(a),f1(b),x[3]===1&&x[0]!=='c'?true:false)});
   }
   if(!A&&!st&&!(d.h&&d.a))h='<p>Aún no hay datos para comparar estos equipos.</p>';
-  return h+'<p class="cn">El destacado marca quién está mejor en cada fila (en las de «en contra», quien concede menos).</p>';
+  const Hh=pfv(m,'h'),Vv=pfv(m,'a'),lg0=m.pf&&m.pf.lg;
+  if(Hh&&Vv&&lg0){
+    const r=(l,a,b,c,fm)=>'<tr><td>'+l+'</td><td>'+fm(a)+'</td><td>'+fm(b)+'</td><td>'+(c==null?'—':fm(c))+'</td></tr>',P=x=>Math.round(x*100)+' %';
+    h+='<h4 style="margin-top:16px">Perfil de la temporada</h4><table class="od"><thead><tr><th></th><th>'+esc(m.hn)+(Hh.v?' (casa)':'')+'</th><th>'+esc(m.an)+(Vv.v?' (fuera)':'')+'</th><th>Liga</th></tr></thead><tbody>'+
+    r('Goles a favor',Hh.s.gf,Vv.s.gf,lg0.g/2,f2)+r('Goles en contra',Hh.s.ga,Vv.s.ga,lg0.g/2,f2)+r('Más de 2,5',Hh.s.o25,Vv.s.o25,lg0.o25,P)+r('Ambos marcan',Hh.s.bt,Vv.s.bt,lg0.bt,P)+r('Portería a cero',Hh.s.cs,Vv.s.cs,null,P)+r('Sin marcar',Hh.s.fts,Vv.s.fts,null,P)+r('Córners (total del partido)',Hh.s.c,Vv.s.c,lg0.c,f1)+r('Tarjetas (total del partido)',Hh.s.t,Vv.s.t,lg0.t,f1)+'</tbody></table><p class="cn">Partidos de esta temporada. Entre paréntesis, solo los jugados en casa o fuera cuando hay al menos 4.</p>';
+  }
+  return h+radarSvg(m)+'<p class="cn">El destacado marca quién está mejor en cada fila (en las de «en contra», quien concede menos).</p>';
 }
 function tableHtml(m){
   const T=D.tables&&D.tables[m.lg];
@@ -355,8 +361,108 @@ function topTrends(){
   return out.slice(0,14);
 }
 
+
+/* ---------- análisis completo ---------- */
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+function pfv(m,side){const o=m.pf&&m.pf[side];if(!o)return null;return o.v&&o.v.n>=4?{s:o.v,v:true}:o.a?{s:o.a,v:false}:null}
+function radarVals(m,side){
+  const pf=m.pf,st=m.st,d=m.d&&m.d[side];
+  if(!pf||!pf.lg||!pf.h||!pf.a||!pf.h.a||!pf.a.a)return null;
+  const A=pf[side].a,lg=pf.lg,fx=side==='h'?'fh':'fa';
+  const hi=(x,avg)=>clamp(50*(avg>0?x/avg:1),8,100),lo=(x,avg)=>clamp(50*(x>0?avg/x:2),8,100);
+  const v=[hi(A.gf,lg.g/2),lo(A.ga,lg.g/2)];
+  if(st){v.push(hi(st.sot[fx][0],st.sot.lg/2),hi(st.c[fx][0],st.c.lg/2),lo(st.t[fx][0],st.t.lg/2))}else{v.push(50,50,50)}
+  const f=d&&d.f?d.f:'';let pts=0;f.split('').forEach(c=>{pts+=c==='W'?3:c==='D'?1:0});
+  v.push(f.length?clamp(pts/(f.length*3)*100,8,100):50);
+  return v;
+}
+function radarSvg(m){
+  const a=radarVals(m,'h'),b=radarVals(m,'a');if(!a||!b)return'';
+  const labs=['Ataque','Defensa','Tiros a puerta','Córners','Disciplina','Forma'],N=6,R=84,cx=150,cy=112;
+  const pt=(k,r)=>{const an=-Math.PI/2+k*2*Math.PI/N;return[cx+r*Math.cos(an),cy+r*Math.sin(an)]};
+  const poly=v=>v.map((x,k)=>pt(k,R*x/100).map(n=>n.toFixed(1)).join(',')).join(' ');
+  let g='';[.5,1].forEach(f=>{g+='<polygon points="'+labs.map((_,k)=>pt(k,R*f).map(n=>n.toFixed(1)).join(',')).join(' ')+'" fill="none" stroke="var(--line)"/>'});
+  labs.forEach((l,k)=>{const[x,y]=pt(k,R),[tx,ty]=pt(k,R+16);g+='<line x1="'+cx+'" y1="'+cy+'" x2="'+x.toFixed(1)+'" y2="'+y.toFixed(1)+'" stroke="var(--line)"/><text x="'+tx.toFixed(1)+'" y="'+(ty+4).toFixed(1)+'" text-anchor="middle" font-size="10.5" fill="var(--mute)">'+l+'</text>'});
+  g+='<polygon points="'+poly(a)+'" fill="var(--h)" fill-opacity=".22" stroke="var(--h)" stroke-width="2"/><polygon points="'+poly(b)+'" fill="var(--a)" fill-opacity=".22" stroke="var(--a)" stroke-width="2"/>';
+  return'<svg class="radar" viewBox="0 0 300 225" role="img" aria-label="Perfil de ambos equipos">'+g+'</svg><div class="rlg"><span><i style="background:var(--h)"></i>'+esc(m.hn)+'</span><span><i style="background:var(--a)"></i>'+esc(m.an)+'</span></div><p class="cn">50 = media de la liga; más lejos del centro, mejor. En «Disciplina» y «Defensa» cuenta tener menos tarjetas y encajar menos.</p>';
+}
+function confidence(m){
+  let pts=0;const why=[];
+  const n=Math.min(m.pf&&m.pf.h&&m.pf.h.a?m.pf.h.a.n:0,m.pf&&m.pf.a&&m.pf.a.a?m.pf.a.a.n:0);
+  if(n>=10){pts+=2;why.push('hay '+n+'+ partidos de cada equipo esta temporada')}else if(n>=6){pts+=1;why.push('muestra media ('+n+' partidos)')}else why.push('pocos partidos de referencia');
+  if(m.od&&m.od['1']&&m.od['X']&&m.od['2']){const o=m.od,i1=1/o['1'],ix=1/o['X'],i2=1/o['2'],t=i1+ix+i2,dif=Math.max(Math.abs(m.p[0]-i1/t),Math.abs(m.p[1]-ix/t),Math.abs(m.p[2]-i2/t));
+    if(dif<.06){pts+=2;why.push('el modelo y Winamax coinciden')}else if(dif<.12){pts+=1;why.push('el modelo y Winamax difieren algo')}else why.push('el modelo y Winamax difieren mucho')}
+  else why.push('sin cuotas para contrastar');
+  const inj=injCount(m);if(inj>=2){pts-=1;why.push('hay bajas que el modelo no ve')}
+  return{l:pts>=3?'Alta':pts>=2?'Media':'Baja',pts,why};
+}
+function analysisHtml(m){
+  if(!m.p)return'<p>Sin datos del modelo para este partido.</p>';
+  const[ph,pd,pa]=m.p,d=m.d||{},st=m.st,pf=m.pf,A=tbOf(m,'h'),B=tbOf(m,'a'),H=pfv(m,'h'),V=pfv(m,'a'),lg=pf&&pf.lg;
+  const fav=ph>=pa?m.hn:m.an,pfav=Math.max(ph,pa),sec=[];
+  const GEP=f=>f.replace(/W/g,'G').replace(/D/g,'E').replace(/L/g,'P').split('').join(' ');
+  const p0=[];
+  p0.push(pfav<.42?'Partido muy igualado: el modelo da '+pc(ph)+' al local, '+pc(pd)+' al empate y '+pc(pa)+' a la visita.':esc(fav)+' parte como favorito con un '+pc(pfav)+' de ganar (cuota justa '+f2(1/pfav)+'); el empate vale un '+pc(pd)+'.');
+  if(m.xg)p0.push('Los goles esperados son '+f1(m.xg[0])+' para '+esc(m.hn)+' y '+f1(m.xg[1])+' para '+esc(m.an)+' (total '+f1(m.xg[0]+m.xg[1])+')'+(lg?', frente a unos '+f1(lg.g)+' de media en la liga':'')+'.');
+  sec.push(['Panorama',p0]);
+  const p1=[];
+  if(A&&B){
+    p1.push(esc(m.hn)+' es '+A.pos+'.º con '+A.pts+' puntos en '+A.pl+' partidos ('+f2(A.pts/A.pl)+' por partido) y '+esc(m.an)+' es '+B.pos+'.º con '+B.pts+' en '+B.pl+' ('+f2(B.pts/B.pl)+').');
+    if(A.hm.pl>=3&&B.aw.pl>=3)p1.push('En su campo, '+esc(m.hn)+' lleva '+A.hm.w+' victorias, '+A.hm.d+' empates y '+A.hm.l+' derrotas; '+esc(m.an)+' fuera suma '+B.aw.w+'-'+B.aw.d+'-'+B.aw.l+'.');
+  }
+  if(d.h&&d.h.f&&d.a&&d.a.f)p1.push('Forma reciente: '+esc(m.hn)+' '+GEP(d.h.f)+' · '+esc(m.an)+' '+GEP(d.a.f)+'.');
+  if(d.h&&d.a&&d.h.rd!=null&&d.a.rd!=null){const lo=[[m.hn,d.h.rd],[m.an,d.a.rd]].filter(x=>x[1]<3.5);if(lo.length)p1.push('Ojo al descanso: '+lo.map(x=>esc(x[0])+' llega con '+f1(x[1])+' días').join(' y ')+'. Con menos de 3,5 días suele haber rotaciones y menos intensidad.')}
+  if(p1.length)sec.push(['Contexto',p1]);
+  const p2=[];
+  if(H&&V&&lg){
+    const ga=lg.g/2;
+    p2.push(esc(m.hn)+' '+(H.v?'en casa':'en total')+' marca '+f2(H.s.gf)+' y encaja '+f2(H.s.ga)+' por partido; '+esc(m.an)+' '+(V.v?'fuera':'en total')+' marca '+f2(V.s.gf)+' y encaja '+f2(V.s.ga)+'. La media de la liga es '+f2(ga)+' por equipo.');
+    const hAtk=H.s.gf>=ga*1.15,aDef=V.s.ga>=ga*1.15,aAtk=V.s.gf>=ga*1.15,hDef=H.s.ga>=ga*1.15;
+    if(hAtk&&aDef)p2.push('Cruce favorable para el ataque local: '+esc(m.hn)+' marca por encima de la media y '+esc(m.an)+' defiende peor de lo normal.');
+    if(aAtk&&hDef)p2.push('Cruce favorable para el ataque visitante: '+esc(m.an)+' marca por encima de la media y '+esc(m.hn)+' concede más de lo normal.');
+    if(!(hAtk&&aDef)&&!(aAtk&&hDef))p2.push('No hay un cruce claramente desequilibrado entre ataque y defensa: el partido depende más del nivel general de cada equipo.');
+  }
+  if(p2.length)sec.push(['Ataque contra defensa',p2]);
+  const p3=[];
+  if(m.g){
+    p3.push('Más de 2,5 goles: '+pc(m.g.o25)+' · ambos marcan: '+pc(m.g.bt)+' · más de 1,5: '+pc(m.g.o15)+'.');
+    if(H&&V)p3.push('Esta temporada, '+pc(H.s.o25)+' de los partidos del local y '+pc(V.s.o25)+' de los del visitante acabaron con más de 2,5 goles; ambos marcaron en el '+pc(H.s.bt)+' y el '+pc(V.s.bt)+'.');
+    const tr=[].concat((m.tr&&m.tr.h)||[],(m.tr&&m.tr.a)||[]).slice().sort((x,y)=>y.k-x.k).slice(0,2);
+    if(tr.length)p3.push('Rachas destacadas: '+tr.map(x=>esc(x.tm)+' — '+esc(x.t).toLowerCase()).join('; ')+'.');
+  }
+  if(p3.length)sec.push(['Goles',p3]);
+  const p4=[];
+  if(st){
+    const cmpv=(x,avg)=>x>avg*1.08?'más que la media':x<avg*.92?'menos que la media':'como la media';
+    p4.push('Se esperan unos '+f1(st.c.tot)+' córners ('+cmpv(st.c.tot,st.c.lg)+' de '+f1(st.c.lg)+'), '+f1(st.t.tot)+' tarjetas ('+cmpv(st.t.tot,st.t.lg)+' de '+f1(st.t.lg)+') y '+f1(st.s.tot)+' tiros, '+f1(st.sot.tot)+' a puerta.');
+  }
+  if(p4.length)sec.push(['Córners, tarjetas y tiros',p4]);
+  const p5=[];
+  if(d.h2h&&d.h2h.length){let w1=0,w2=0,dr=0;d.h2h.forEach(x=>{const s2=x.s;if(s2[0]===s2[1])dr++;else if((s2[0]>s2[1])===(x.h===m.hn))w1++;else w2++});p5.push('Duelos directos esta temporada: '+esc(m.hn)+' '+w1+', empates '+dr+', '+esc(m.an)+' '+w2+'. Es una muestra pequeña, así que pesa poco.')}
+  if(m.inj){['h','a'].forEach(sd=>{const l=(m.inj[sd]||[]).filter(x=>x.t!=='dud');if(l.length)p5.push('Bajas en '+esc(sd==='h'?m.hn:m.an)+': '+l.slice(0,4).map(x=>esc(x.n)).join(', ')+'. El modelo no las tiene en cuenta.')})}
+  if(p5.length)sec.push(['Duelos y bajas',p5]);
+  const p6=[];
+  if(m.od){const E=edges(m).filter(x=>x.e>0).sort((x,y)=>y.e-x.e)[0];
+    if(E)p6.push('Contra Winamax, la mayor diferencia está en «'+esc(E.l)+'»: el modelo da '+pc(E.p)+' y la cuota '+f2(E.o)+' implica menos. Es una ventaja teórica de '+f1(E.e*100)+' %, pero casi siempre refleja algo que el modelo no ve (alineaciones, bajas, motivación). Confírmalo antes de apostar.');
+    else p6.push('Las cuotas de Winamax no dejan ninguna ventaja clara sobre el modelo en los mercados principales.')}
+  else p6.push('No hay cuotas automáticas de este partido. Compara con la cuota mínima de cada selección en la pestaña Mercados.');
+  sec.push(['Cuotas',p6]);
+  const c=confidence(m),ml=marketList(m);let top='';
+  if(ml){
+    const all=[];ml.g.forEach(gr=>{if(['Total de goles','Doble oportunidad','Empate no apuesta'].includes(gr[0]))gr[1].forEach(x=>all.push(x))});
+    const sol=all.filter(x=>x[1]>=.62&&x[1]<=.9&&!/^Total (par|impar)|0,5/.test(x[0])).sort((x,y)=>y[1]-x[1]).slice(0,3);
+    const arr=all.filter(x=>x[1]>=.4&&x[1]<.62&&!/^Total (par|impar)/.test(x[0])).sort((x,y)=>y[1]-x[1]).slice(0,2);
+    if(sol.length)top+='<div class="cv1"><b>Lo más sólido</b>'+sol.map(x=>'<div><span>'+esc(x[0])+'</span><i>'+pc(x[1])+' · mín. '+f2(minOdds(x[1]))+'</i></div>').join('')+'</div>';
+    if(arr.length)top+='<div class="cv1"><b>Con más riesgo y más cuota</b>'+arr.map(x=>'<div><span>'+esc(x[0])+'</span><i>'+pc(x[1])+' · mín. '+f2(minOdds(x[1]))+'</i></div>').join('')+'</div>';
+  }
+  let h='<div class="ac">'+radarSvg(m)+'</div>';
+  sec.forEach(x=>{h+='<div class="as"><h5>'+x[0]+'</h5>'+x[1].map(t=>'<p>'+t+'</p>').join('')+'</div>'});
+  h+='<div class="as"><h5>Conclusión</h5><p><b>Fiabilidad de los datos: '+c.l+'</b> — '+c.why.join('; ')+'.</p>'+top+'<p class="cn">Análisis automático con los datos y el modelo de la app: no incluye noticias, alineaciones ni motivación. Que algo sea probable no significa que sea seguro; la cuota mínima es la que deja un 5 % de margen.</p></div>';
+  return h;
+}
+
 /* ---------- pestañas de estadísticas de la ficha ---------- */
-const STABS=[['g','General'],['mk','Mercados'],['cm','Comparar'],['fo','Forma'],['go','Goles'],['ti','Tiros'],['co','Córners'],['ta','Tarjetas'],['cl','Tabla']];
+const STABS=[['an','Análisis'],['g','General'],['mk','Mercados'],['cm','Comparar'],['fo','Forma'],['go','Goles'],['ti','Tiros'],['co','Córners'],['ta','Tarjetas'],['cl','Tabla']];
 function lgRate(m,f){const F=D.matches.filter(x=>x.lg===m.lg&&x.s==='final'&&x.sc);if(F.length<20)return null;return F.filter(f).length/F.length}
 function scard(lab,val,sub,pct,avg){
   return'<div class="sc"><span>'+lab+'</span><b>'+val+'</b><i><u style="width:'+Math.max(3,Math.min(100,pct))+'%"></u></i><small>'+(avg!=null?'Media liga: <b>'+avg+'</b>':sub||'Media liga: —')+'</small></div>';
@@ -369,10 +475,11 @@ function linesTable(e,word){
   return'<table class="od"><thead><tr><th>Línea</th><th>Prob.</th><th>Cuota mínima</th></tr></thead><tbody>'+Object.keys(e.lines).map(k=>{const p=e.lines[k];return'<tr><td>Más de '+k.replace('.',',')+'</td><td>'+pc(p)+'</td><td>'+f2(minOdds(p))+'</td></tr><tr><td>Menos de '+k.replace('.',',')+'</td><td>'+pc(1-p)+'</td><td>'+f2(minOdds(1-p))+'</td></tr>'}).join('')+'</tbody></table>';
 }
 function statTabs(m){
-  const k=S.stab||'g',st=m.st,g=m.g,sr=D.src||{};
+  const k=S.stab||'an',st=m.st,g=m.g,sr=D.src||{};
   let h='<div class="stabs" role="tablist">'+STABS.map(t=>'<button role="tab" class="'+(t[0]===k?'on':'')+'" data-act="stab" data-k="'+t[0]+'">'+t[1]+'</button>').join('')+'</div><div class="sec stb">';
   const nost='<p>'+(String(sr.fd||'').startsWith('error')?'No se pudieron bajar las estadísticas: '+esc(sr.fd):'Sin estadísticas de este partido: la competición no está cubierta (por ejemplo, la Champions) o aún no hay partidos de estos equipos.')+'</p>';
-  if(k==='g'){
+  if(k==='an'){h+=analysisHtml(m)}
+  else if(k==='g'){
     h+='<div class="sg">';
     if(g){
       const r25=lgRate(m,x=>x.sc[0]+x.sc[1]>2.5),r15=lgRate(m,x=>x.sc[0]+x.sc[1]>1.5),rb=lgRate(m,x=>x.sc[0]>0&&x.sc[1]>0);
