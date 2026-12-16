@@ -9,12 +9,12 @@ const f1=n=>n.toFixed(1).replace('.',','),f2=n=>n.toFixed(2).replace('.',',');
 const pc=p=>Math.round(p*100)+' %';
 const num=v=>parseFloat(String(v==null?'':v).replace(',','.'));
 const ns=s=>String(s).normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase();
-const S={tab:'p',lg:'all',range:'all',q:'',vo:false,ib:false,odds:{},bets:[],draft:null,theme:'auto',notify:false,sheet:null};
+const S={tab:'p',lg:'all',range:'all',q:'',vo:false,ib:false,odds:{},bets:[],draft:null,theme:'auto',notify:false,sheet:null,budget:'',prof:'mixto'};
 const C={};
 const A={mid:null,legs:[],odds:'',stake:'',bank:''};
 let D={matches:[],notes:{},stats:{},model:{},src:{},leagues:[],generated:null},installEv=null,H=null;
-try{const o=JSON.parse(localStorage.getItem('radar-app')||'{}');S.odds=o.odds||{};S.bets=o.bets||[];A.bank=o.bank||'';S.theme=o.theme||'auto';S.notify=!!o.notify}catch(e){}
-const save=()=>{try{localStorage.setItem('radar-app',JSON.stringify({odds:S.odds,bets:S.bets,bank:A.bank,theme:S.theme,notify:S.notify}))}catch(e){}};
+try{const o=JSON.parse(localStorage.getItem('radar-app')||'{}');S.odds=o.odds||{};S.bets=o.bets||[];A.bank=o.bank||'';S.theme=o.theme||'auto';S.notify=!!o.notify;S.budget=o.budget||'';S.prof=o.prof||'mixto'}catch(e){}
+const save=()=>{try{localStorage.setItem('radar-app',JSON.stringify({odds:S.odds,bets:S.bets,bank:A.bank,theme:S.theme,notify:S.notify,budget:S.budget,prof:S.prof}))}catch(e){}};
 
 const dkey=t=>new Date(t).toLocaleDateString('sv-SE',{timeZone:TZ});
 const hm=t=>new Date(t).toLocaleTimeString('es-ES',{timeZone:TZ,hour:'2-digit',minute:'2-digit'});
@@ -294,6 +294,83 @@ function viewA(){
   '<div id="av">'+avHtml()+'</div><div class="frm" style="margin-top:10px"><button class="btn g" data-act="aclear">Vaciar</button><button class="btn" data-act="alog">Apuntar en el historial</button></div></div>':'');
 }
 
+
+/* ---------- combinadas con presupuesto ---------- */
+const PROF={prudente:{seg:1,bal:0,amb:0},mixto:{seg:.5,bal:.35,amb:.15},atrevido:{seg:.2,bal:.3,amb:.5}};
+const SPEC=[{id:'seg',name:'Segura',n:2,min:1.5,d:'La más probable que llega a cuota 1,5 o más.'},{id:'bal',name:'Equilibrada',n:3,min:2.8,d:'La más probable que llega a cuota 2,8 o más.'},{id:'amb',name:'Ambiciosa',n:4,min:6,d:'La más probable que llega a cuota 6 o más: acierta pocas veces, paga más.'}];
+function candOdd(m,k){
+  const e=effOdd(m.id+':'+k);
+  if(e)return{o:e.o,t:'real'};
+  const od=m.od;
+  if(od&&od['1']>1&&od.X>1&&od['2']>1){
+    if(k==='1X')return{o:1/(1/od['1']+1/od.X),t:'aprox'};
+    if(k==='X2')return{o:1/(1/od.X+1/od['2']),t:'aprox'};
+    if(k==='12')return{o:1/(1/od['1']+1/od['2']),t:'aprox'};
+  }
+  return{o:Math.max(1.01,.93/kprob(m,k)),t:'est'};
+}
+function candidates(){
+  const L=live().filter(m=>m.p&&Date.parse(m.t)>now());
+  let day=dkey(now()),T=L.filter(m=>dkey(m.t)===day);
+  let ext=false;
+  if(T.length<3){T=L.filter(m=>Date.parse(m.t)-now()<30*36e5);ext=true}
+  const out=[];
+  T.forEach(m=>picks(m).forEach(x=>{const c=candOdd(m,x.k);out.push({m,k:x.k,l:x.l,p:x.p,o:c.o,t:c.t})}));
+  out.sort((a,b)=>b.p-a.p);
+  return{pool:out.slice(0,14),nm:T.length,ext};
+}
+function bestCombo(pool,n,minO){
+  let best=null;
+  const rec=(i,ch,used)=>{
+    if(ch.length===n){const o=ch.reduce((s,x)=>s*x.o,1),p=ch.reduce((s,x)=>s*x.p,1);if(o>=minO&&(!best||p>best.p))best={legs:ch.slice(),o,p};return}
+    for(let j=i;j<pool.length;j++){const c=pool[j];if(used.has(c.m.id))continue;used.add(c.m.id);ch.push(c);rec(j+1,ch,used);ch.pop();used.delete(c.m.id)}
+  };
+  rec(0,[],new Set());
+  return best;
+}
+function comboTickets(B,prof){
+  const{pool,nm,ext}=candidates(),T=[];
+  SPEC.forEach(sp=>{
+    for(const n of[sp.n,sp.n+1,sp.n-1]){if(n<2||n>5)continue;const b=bestCombo(pool,n,sp.min);if(b){T.push({sp,...b});break}}
+  });
+  const w=PROF[prof]||PROF.mixto,tot=T.reduce((s,t)=>s+(w[t.sp.id]||0),0);
+  T.forEach(t=>{const sh=tot>0?(w[t.sp.id]||0)/tot:0;t.stake=Math.floor(B*sh*2)/2;t.real=t.legs.every(l=>l.t==='real')});
+  return{T:T.filter(t=>t.stake>0),nm,ext,pool};
+}
+let CB=[];
+function cbHtml(){
+  const B=num(S.budget);
+  if(!(B>0))return'<p class="cn">Escribe cuánto quieres gastar hoy y te armo las combinadas.</p>';
+  const R=comboTickets(B,S.prof);CB=R.T;
+  if(R.nm<2||!R.T.length)return'<div class="empty">No hay suficientes partidos con datos para armar combinadas ahora mismo.</div>';
+  let h=(R.ext?'<p class="cn">Hoy quedan pocos partidos sin empezar: he incluido los de las próximas horas.</p>':'')+'<p class="cn">Partidos que entran: '+R.nm+'. Una sola selección por partido.</p>';
+  let sp=0,ev=0,allReal=true;
+  R.T.forEach((t,i)=>{
+    sp+=t.stake;ev+=t.stake*(t.p*t.o-1);if(!t.real)allReal=false;
+    const e=t.p*t.o-1;
+    h+='<div class="box"><h3>'+t.sp.name+' · '+t.legs.length+' selecciones</h3><p style="margin-top:0">'+t.sp.d+'</p>'+
+    t.legs.map(l=>'<div class="lg"><div class="x"><b>'+esc(l.l)+'</b><small>'+esc(l.m.hn)+' – '+esc(l.m.an)+' · '+hm(l.m.t)+' · '+pc(l.p)+' · cuota '+f2(l.o)+(l.t==='real'?' (Winamax)':l.t==='aprox'?' (aprox.)':' (estimada)')+'</small></div></div>').join('')+
+    '<div class="st"><div><small>Probabilidad</small><b>'+pc(t.p)+'</b></div><div><small>Cuota</small><b>'+f2(t.o)+'</b></div><div><small>Apuestas</small><b>'+f2(t.stake)+' €</b></div></div>'+
+    '<p class="cn" style="margin-top:0">Si aciertas cobras <b>'+f2(t.stake*t.o)+' €</b> (ganas '+f2(t.stake*(t.o-1))+' €). Si fallas pierdes '+f2(t.stake)+' €. Valor esperado: '+(e>=0?'+':'−')+f2(Math.abs(t.stake*e))+' €'+(t.real?'':' (con cuotas aproximadas)')+'.</p>'+
+    '<button class="sm" data-act="cbadd" data-i="'+i+'">Apuntar en mi historial</button></div>';
+  });
+  h+='<div class="box"><h3>Resumen</h3><div class="st"><div><small>Gastas</small><b>'+f2(sp)+' €</b></div><div><small>Esperado</small><b style="color:var(--'+(ev>=0?'acc':'bad')+')">'+(ev>=0?'+':'−')+f2(Math.abs(ev))+' €</b></div><div><small>Si fallan todas</small><b>−'+f2(sp)+' €</b></div></div>'+
+  '<p class="cn">'+(ev<0?'El valor esperado sale negativo: es lo normal, porque la casa se queda un margen y las combinadas lo multiplican. Por eso conviene gastar poco.':allReal?'Positivo según el modelo, pero el modelo se equivoca: no lo des por hecho.':'Sale positivo, pero con cuotas aproximadas no es fiable: compruébalo con la cuota real de Winamax antes de apostar.')+(allReal?'':' Parte de las cuotas son aproximadas o estimadas.')+'</p>'+
+  '<button class="btn g" data-act="cbcopy" style="width:100%">Copiar combinadas para pedir opinión a una IA</button><p class="cn" id="cpm2"></p></div>';
+  return h;
+}
+function viewC(){
+  return'<div class="box"><h3>Combinadas para hoy</h3><p>Dime tu presupuesto y reparto el dinero en tres combinadas: una segura, una equilibrada y una ambiciosa. Elijo en cada una la más probable que llega a su cuota objetivo.</p>'+
+  '<div class="frm"><input id="cb" inputmode="decimal" placeholder="Presupuesto de hoy €" value="'+esc(S.budget)+'"><select class="f" id="cp" aria-label="Reparto"><option value="prudente"'+(S.prof==='prudente'?' selected':'')+'>Prudente: solo la segura</option><option value="mixto"'+(S.prof==='mixto'?' selected':'')+'>Mixto: 50 / 35 / 15 %</option><option value="atrevido"'+(S.prof==='atrevido'?' selected':'')+'>Atrevido: más a la ambiciosa</option></select></div>'+
+  '<p class="cn">No es una IA que razone: es un optimizador que usa las probabilidades del modelo y, si las hay, las cuotas de Winamax. No sabe de noticias ni de bajas.</p></div><div id="cr">'+cbHtml()+'</div>';
+}
+function cbText(){
+  const t=['Presupuesto de hoy: '+f2(num(S.budget))+' €. Combinadas propuestas por un modelo estadístico:'];
+  CB.forEach(x=>{t.push('\n'+x.sp.name+' (probabilidad '+pc(x.p)+', cuota '+f2(x.o)+', apuesta '+f2(x.stake)+' €):');x.legs.forEach(l=>t.push('- '+l.l+' ('+l.m.hn+' – '+l.m.an+', '+hm(l.m.t)+', modelo '+pc(l.p)+', cuota '+f2(l.o)+')'))});
+  t.push('\nPregunta: ¿qué selecciones cambiarías por noticias, bajas, alineaciones o motivación que el modelo no ve? ¿Alguna combinada no merece la pena? Sé crítico.');
+  return t.join('\n');
+}
+
 /* ---------- gráficos ---------- */
 function lineChart(labels,series,o){
   o=o||{};
@@ -390,7 +467,7 @@ function viewR(){
   let h=trackHtml()+'<div class="box"><h3>Mis apuestas</h3><p>Apunta cada apuesta real. Es la única forma de saber si ganas o pierdes de verdad.</p>'+
   '<div class="st"><div><small>Apostado</small><b>'+f2(st)+' €</b></div><div><small>Balance</small><b style="color:var(--'+(pf>=0?'acc':'bad')+')">'+(pf>=0?'+':'')+f2(pf)+' €</b></div><div><small>Acierto</small><b>'+(dn.length?Math.round(dn.filter(b=>b.r==='w').length/dn.length*100):0)+' %</b></div></div>'+
   (curve.length>2?lineChart(curve.map((_,i)=>i?'#'+i:'inicio'),[{n:'Balance acumulado (€)',c:(pf>=0?'var(--acc)':'var(--bad)'),v:curve}],{label:'Balance acumulado de mis apuestas'}):'')+
-  '<div class="frm"><input class="f" id="bd" placeholder="Qué apuestas" value="'+esc(d.desc||'')+'"><input id="bs" inputmode="decimal" placeholder="Importe €"><input id="bo" inputmode="decimal" placeholder="Cuota total" value="'+(d.min?f2(d.min):'')+'"><button class="btn f" data-act="addbet">Añadir</button></div></div>';
+  '<div class="frm"><input class="f" id="bd" placeholder="Qué apuestas" value="'+esc(d.desc||'')+'"><input id="bs" inputmode="decimal" placeholder="Importe €" value="'+(d.stake?f2(d.stake):'')+'"><input id="bo" inputmode="decimal" placeholder="Cuota total" value="'+(d.min?f2(d.min):'')+'"><button class="btn f" data-act="addbet">Añadir</button></div></div>';
   if(S.bets.length)h+='<div class="box">'+S.bets.slice().reverse().map(b=>{const i=S.bets.indexOf(b);return'<div class="bt"><div class="x"><b>'+esc(b.d)+'</b><small>'+f2(b.s)+' € a '+f2(b.o)+' · '+(b.r==='w'?'Ganada +'+f2(b.s*b.o-b.s)+' €':b.r==='l'?'Perdida −'+f2(b.s)+' €':'Pendiente')+'</small></div>'+(b.r==='p'?'<button class="sm" data-act="bw" data-i="'+i+'">Ganó</button><button class="sm" data-act="bl" data-i="'+i+'">Perdió</button>':'')+'<button class="sm" data-act="bx" data-i="'+i+'" aria-label="Borrar">✕</button></div>'}).join('')+'</div>';
   return h;
 }
@@ -418,8 +495,8 @@ function applyTheme(){
 }
 function render(){
   document.querySelectorAll('.tab').forEach(t=>t.setAttribute('aria-selected',t.dataset.tab===S.tab));
-  $('#chips').hidden=S.tab==='r'||S.tab==='i'||S.tab==='a';
-  $('#view').innerHTML=({p:viewP,k:viewK,a:viewA,r:viewR,i:viewI})[S.tab]();
+  $('#chips').hidden=S.tab==='r'||S.tab==='i'||S.tab==='a'||S.tab==='c';
+  $('#view').innerHTML=({p:viewP,k:viewK,c:viewC,a:viewA,r:viewR,i:viewI})[S.tab]();
   renderChips();syncFlt();renderSoon();
 }
 function renderBar(){
@@ -464,6 +541,8 @@ document.addEventListener('click',e=>{
       if(S.notify){S.notify=false;save();render()}
       else if('Notification' in window)Notification.requestPermission().then(p=>{S.notify=p==='granted';save();render()});
     }
+    else if(a==='cbadd'){const x=CB[+t.dataset.i];if(x){S.draft={desc:x.sp.name+': '+x.legs.map(l=>l.l+' ('+l.m.hn+'–'+l.m.an+')').join(' + '),min:x.o,stake:x.stake};S.tab='r';render();window.scrollTo({top:0})}}
+    else if(a==='cbcopy'){const tx=cbText(),ok=()=>{const n=$('#cpm2');if(n)n.textContent='Copiado. Pégalo en tu asistente de IA.'};if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(tx).then(ok).catch(()=>{});else{const e=document.createElement('textarea');e.value=tx;document.body.appendChild(e);e.select();try{document.execCommand('copy');ok()}catch(_){}e.remove()}}
     else if(a==='clear'){Object.keys(C).forEach(k=>delete C[k]);document.querySelectorAll('[data-act=add]').forEach(b=>b.setAttribute('aria-pressed','false'));renderBar()}
     else if(a==='toan'){A.legs=Object.keys(C).map(i=>({mid:C[i].m.id,k:C[i].k}));A.odds='';S.tab='a';render();window.scrollTo({top:0})}
     else if(a==='aadd'){const mid=$('#am').value,k=$('#ak').value;A.legs=A.legs.filter(l=>l.mid!==mid);A.legs.push({mid,k});render()}
@@ -485,10 +564,11 @@ document.addEventListener('click',e=>{
   }
 });
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&S.sheet)closeSheet()});
-document.addEventListener('change',e=>{if(e.target.id==='am'){A.mid=e.target.value;$('#ak').innerHTML=marketOpts()}});
+document.addEventListener('change',e=>{if(e.target.id==='am'){A.mid=e.target.value;$('#ak').innerHTML=marketOpts()}if(e.target.id==='cp'){S.prof=e.target.value;save();$('#cr').innerHTML=cbHtml()}});
 document.addEventListener('input',e=>{
   const id=e.target.id;
   if(id==='q'){S.q=e.target.value;render();return}
+  if(id==='cb'){S.budget=e.target.value;save();$('#cr').innerHTML=cbHtml();return}
   if(id==='ao'||id==='as'||id==='ab'){
     if(id==='ao')A.odds=e.target.value;else if(id==='as')A.stake=e.target.value;else{A.bank=e.target.value;save()}
     $('#av').innerHTML=avHtml();return;
