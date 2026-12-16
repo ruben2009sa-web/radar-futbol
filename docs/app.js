@@ -313,7 +313,7 @@ function candidates(){
   const L=live().filter(m=>m.p&&Date.parse(m.t)>now());
   let day=dkey(now()),T=L.filter(m=>dkey(m.t)===day);
   let ext=false;
-  if(T.length<3){T=L.filter(m=>Date.parse(m.t)-now()<30*36e5);ext=true}
+  if(T.length<3){T=L.filter(m=>Date.parse(m.t)-now()<30*36e5);ext=true;if(T.length<3)T=L.filter(m=>Date.parse(m.t)-now()<72*36e5)}
   const out=[];
   T.forEach(m=>picks(m).forEach(x=>{const c=candOdd(m,x.k);out.push({m,k:x.k,l:x.l,p:x.p,o:c.o,t:c.t})}));
   out.sort((a,b)=>b.p-a.p);
@@ -343,7 +343,7 @@ function cbHtml(){
   if(!(B>0))return'<p class="cn">Escribe cuánto quieres gastar hoy y te armo las combinadas.</p>';
   const R=comboTickets(B,S.prof);CB=R.T;
   if(R.nm<2||!R.T.length)return'<div class="empty">No hay suficientes partidos con datos para armar combinadas ahora mismo.</div>';
-  let h=(R.ext?'<p class="cn">Hoy quedan pocos partidos sin empezar: he incluido los de las próximas horas.</p>':'')+'<p class="cn">Partidos que entran: '+R.nm+'. Una sola selección por partido.</p>';
+  let h=(R.ext?'<p class="cn">Hoy quedan pocos partidos: he incluido los de los próximos días.</p>':'')+'<p class="cn">Partidos que entran: '+R.nm+'. Una sola selección por partido.</p>';
   let sp=0,ev=0,allReal=true;
   R.T.forEach((t,i)=>{
     sp+=t.stake;ev+=t.stake*(t.p*t.o-1);if(!t.real)allReal=false;
