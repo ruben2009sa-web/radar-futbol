@@ -442,7 +442,7 @@ def main(raw_by_lg, now=None, out_dir=OUT):
     live = [h for h in hist if h.get('res') and h.get('p')]
     data = {
         'generated': now.strftime('%Y-%m-%dT%H:%M:%SZ'),
-        'leagues': ok_leagues, 'notes': notes, 'model': {'T': T, 'b': b, 'n_cal': len(bt_all), 'ml': ml_info}, 'src': src, 'tables': extras.TABLES,
+        'leagues': ok_leagues, 'notes': notes, 'model': {'T': T, 'b': b, 'n_cal': len(bt_all), 'ml': ml_info}, 'src': src, 'tables': extras.TABLES, 'scorers': {k: v[:15] for k, v in extras.SCORERS.items()},
         'stats': {'backtest': stats(bt_all, 'raw'), 'live': stats([dict(h, raw=h['p']) for h in live], 'raw')},
         'matches': sorted(matches_out, key=lambda x: x['t']),
     }

@@ -148,6 +148,62 @@ def forecast(m, rows):
     return res
 
 
+def games(rows, key):
+    out = []
+    for r in rows:
+        if r['_h'] == key:
+            out.append({'d': r['d'], 'home': True, 'rv': r['a'], 'gf': int(r['g'][0]), 'ga': int(r['g'][1]), 'c': r['c'][0] + r['c'][1], 't': r['t'][0] + r['t'][1]})
+        elif r['_a'] == key:
+            out.append({'d': r['d'], 'home': False, 'rv': r['h'], 'gf': int(r['g'][1]), 'ga': int(r['g'][0]), 'c': r['c'][0] + r['c'][1], 't': r['t'][0] + r['t'][1]})
+    return out
+
+
+def trends(gs, nm, n=8):
+    """Tendencias destacadas del equipo en sus últimos n partidos: lista de {t: texto, k: fuerza 0-1}."""
+    g = gs[-n:]
+    N = len(g)
+    if N < 5:
+        return []
+    out = []
+    def add(c, txt, hi=0.7):
+        if c / N >= hi:
+            out.append({'t': f'{txt} en {c} de sus últimos {N}', 'k': round(c / N, 2)})
+    add(sum(x['gf'] + x['ga'] > 2 for x in g), 'Más de 2,5 goles')
+    add(sum(x['gf'] + x['ga'] < 3 for x in g), 'Menos de 2,5 goles')
+    add(sum(x['gf'] > 0 and x['ga'] > 0 for x in g), 'Ambos marcan')
+    add(sum(x['ga'] == 0 for x in g), 'Portería a cero')
+    add(sum(x['gf'] == 0 for x in g), 'Sin marcar', 0.5)
+    add(sum(x['gf'] > 0 for x in g), 'Marca', 0.9)
+    add(sum(x['c'] > 9 for x in g), 'Más de 9,5 córners')
+    add(sum(x['t'] > 4 for x in g), 'Más de 4,5 tarjetas')
+    run = 0
+    for x in reversed(g):
+        if x['gf'] > x['ga']:
+            run += 1
+        else:
+            break
+    if run >= 3:
+        out.append({'t': f'Lleva {run} victorias seguidas', 'k': round(min(1, run / 5), 2)})
+    run = 0
+    for x in reversed(g):
+        if x['gf'] >= x['ga']:
+            run += 1
+        else:
+            break
+    if run >= 5:
+        out.append({'t': f'Invicto en sus últimos {run}', 'k': round(min(1, run / 8), 2)})
+    run = 0
+    for x in reversed(g):
+        if x['gf'] < x['ga']:
+            run += 1
+        else:
+            break
+    if run >= 3:
+        out.append({'t': f'Lleva {run} derrotas seguidas', 'k': round(min(1, run / 5), 2)})
+    out.sort(key=lambda x: -x['k'])
+    return [dict(o, tm=nm) for o in out[:5]]
+
+
 def attach(up, now, get=None, tables=None):
     """Añade m['st'] y m['tb'] (y m['cr'] si no lo puso API-Football). Devuelve el texto de estado."""
     by_lg = {}
@@ -182,6 +238,16 @@ def attach(up, now, get=None, tables=None):
             f = forecast(m, rows)
             if not f:
                 continue
+            kk = [None, None]
+            for i, side in enumerate(('h', 'a')):
+                for nm in names(m, side):
+                    kk[i] = best(nm, {r['_h'] for r in rows} | {r['_a'] for r in rows})
+                    if kk[i]:
+                        break
+            if all(kk):
+                gh, ga_ = games(rows, kk[0]), games(rows, kk[1])
+                m['rc'] = {side: [[x['d'].strftime('%d/%m'), 'L' if x['home'] else 'V', x['rv'], x['gf'], x['ga']] for x in g[-8:]] for side, g in (('h', gh), ('a', ga_))}
+                m['tr'] = {'h': trends(gh, m['hn']), 'a': trends(ga_, m['an'])}
             m['st'] = f
             n_ok += 1
             if not m.get('cr'):

@@ -25,6 +25,7 @@
       <button class="tab" role="tab" data-tab="p" aria-selected="true">Partidos</button>
       <button class="tab" role="tab" data-tab="k" aria-selected="false">Picks</button>
       <button class="tab" role="tab" data-tab="c" aria-selected="false">Combi</button>
+      <button class="tab" role="tab" data-tab="l" aria-selected="false">Ligas</button>
       <button class="tab" role="tab" data-tab="a" aria-selected="false">Analizar</button>
       <button class="tab" role="tab" data-tab="r" aria-selected="false">Historial</button>
       <button class="tab" role="tab" data-tab="i" aria-selected="false">Info</button>
@@ -37,13 +38,13 @@
     <input id="q" type="search" placeholder="Buscar equipo…" aria-label="Buscar equipo" autocomplete="off">
     <div class="fr">
       <button class="chip" data-range="all" aria-pressed="true">Todos</button><button class="chip" data-range="hoy" aria-pressed="false">Hoy</button><button class="chip" data-range="man" aria-pressed="false">Mañana</button>
-      <button class="chip" data-act="tg" data-k="vo" aria-pressed="false">Con valor</button><button class="chip" data-act="tg" data-k="ib" aria-pressed="false">Con bajas</button>
+      <button class="chip" data-act="tg" data-k="fv" aria-pressed="false">★ Favoritos</button><button class="chip" data-act="tg" data-k="vo" aria-pressed="false">Con valor</button><button class="chip" data-act="tg" data-k="ib" aria-pressed="false">Con bajas</button>
     </div>
   </div>
 </div>
 <main class="w" id="view"></main>
 <div class="bar" id="bar" hidden><div class="w"><div class="i" id="bi"></div><button class="btn g" data-act="clear" aria-label="Vaciar combinada">✕</button><button class="btn" data-act="toan">Analizar</button></div></div>
 <div class="sheet" id="sheet" hidden role="dialog" aria-modal="true" aria-label="Ficha del partido"><div class="sp" id="sp"></div></div>
-<script src="app.js?v=8"></script>
+<script src="app.js?v=10"></script>
 </body>
 </html>

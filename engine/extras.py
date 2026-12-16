@@ -21,6 +21,7 @@ ODDS_MIN_LEFT = 15     # si quedan menos créditos, no se pide más
 CORNER_PRIOR = 5.1     # córners medios por equipo y partido, para suavizar muestras pequeñas
 CORNER_VR = 1.3        # varianza = 1,3 × media (los córners se dispersan más que Poisson)
 
+SCORERS = {}  # goleadores por liga (los rellena scorers)
 TABLES = {}   # clasificaciones completas (las rellena fdco); el motor las vuelca en data.json
 
 STOP = {'fc', 'cf', 'afc', 'sc', 'ud', 'cd', 'sv', 'vfl', 'vfb', 'fsv', 'fk', 'ac', 'as', 'ss', 'ssc', 'us', 'club', 'de',
@@ -329,6 +330,13 @@ def enrich(matches, out_dir, now):
             st['fd'] = fdco.attach(up, now, tables=TABLES)
         except Exception as e:
             st['fd'] = 'error: ' + str(e)[:100]
+    if up:
+        try:
+            import scorers
+            st['sc'], sd = scorers.run(up, out_dir, now)
+            SCORERS.update(sd)
+        except Exception as e:
+            st['sc'] = 'error: ' + str(e)[:100]
     okey = os.environ.get('ODDS_API_KEY', '').strip()
     if okey and up:
         opath = os.path.join(out_dir, 'odds.json')
