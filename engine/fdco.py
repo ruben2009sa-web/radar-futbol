@@ -46,6 +46,10 @@ def parse(text):
         if not (h and a and d):
             continue
         row = {'d': d, 'h': h, 'a': a}
+        gh, ga_ = _num(r, 'FTHG'), _num(r, 'FTAG')
+        if gh is None or ga_ is None:
+            continue
+        row['g'] = (gh, ga_)
         ok = True
         for k, (ch, ca) in COLS.items():
             vh, va = _num(r, ch), _num(r, ca)
@@ -73,6 +77,29 @@ def download(lg, now, get=None):
         rows += p
         cur = len(p)  # la última iteración es la temporada en curso
     return rows, cur
+
+
+def build_table(rows):
+    """Clasificación completa, forma y récord de local/visitante con los partidos de la temporada."""
+    T = {}
+    def rec(): return {'pl': 0, 'w': 0, 'd': 0, 'l': 0, 'gf': 0, 'ga': 0}
+    for r in rows:
+        for who, side, gf, ga in ((r['h'], 'h', r['g'][0], r['g'][1]), (r['a'], 'a', r['g'][1], r['g'][0])):
+            t = T.setdefault(who, {'n': who, 'all': rec(), 'h': rec(), 'a': rec(), 'f': []})
+            for k in ('all', side):
+                x = t[k]
+                x['pl'] += 1; x['gf'] += int(gf); x['ga'] += int(ga)
+                x['w' if gf > ga else 'd' if gf == ga else 'l'] += 1
+            t['f'].append('W' if gf > ga else 'D' if gf == ga else 'L')
+    out = []
+    for t in T.values():
+        a = t['all']
+        out.append({'n': t['n'], 'pl': a['pl'], 'w': a['w'], 'd': a['d'], 'l': a['l'], 'gf': a['gf'], 'ga': a['ga'],
+                    'pts': 3 * a['w'] + a['d'], 'f': ''.join(t['f'][-5:]), 'hm': t['h'], 'aw': t['a']})
+    out.sort(key=lambda x: (-x['pts'], -(x['gf'] - x['ga']), -x['gf']))
+    for i, x in enumerate(out):
+        x['pos'] = i + 1
+    return out
 
 
 def team_stats(rows, metric, tkey, lg_avg):
@@ -121,8 +148,8 @@ def forecast(m, rows):
     return res
 
 
-def attach(up, now, get=None):
-    """Añade m['st'] (y m['cr'] si no lo puso API-Football). Devuelve el texto de estado."""
+def attach(up, now, get=None, tables=None):
+    """Añade m['st'] y m['tb'] (y m['cr'] si no lo puso API-Football). Devuelve el texto de estado."""
     by_lg = {}
     for m in up:
         if m['lg'] in CODES:
@@ -135,7 +162,23 @@ def attach(up, now, get=None):
         if not rows:
             errs.append(lg)
             continue
+        tab = build_table(rows[-cur:]) if cur >= 20 else []
+        if tab and tables is not None:
+            tables[lg] = [{k: v for k, v in x.items()} for x in tab]
+        tpool = {norm_name(x['n']): x for x in tab}
         for m in ms:
+            if tab:
+                tb = {}
+                for side in ('h', 'a'):
+                    k = None
+                    for nm in names(m, side):
+                        k = best(nm, tpool)
+                        if k:
+                            break
+                    if k:
+                        tb[side] = tpool[k]['n']
+                if len(tb) == 2:
+                    m['tb'] = tb
             f = forecast(m, rows)
             if not f:
                 continue
