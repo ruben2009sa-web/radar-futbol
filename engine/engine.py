@@ -13,6 +13,7 @@ Cada ejecución:
 import json, math, os, sys, time, urllib.request, urllib.error
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import extras
+import cups
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 
@@ -441,6 +442,14 @@ def main(raw_by_lg, now=None, out_dir=OUT):
         src = extras.enrich(matches_out, out_dir, now)
     except Exception as e:  # un fallo en los extras nunca debe tumbar la actualización
         src = {'af': 'error: ' + str(e)[:80], 'odds': 'error: ' + str(e)[:80]}
+    okey_ = os.environ.get('ODDS_API_KEY', '').strip()
+    if okey_:
+        try:
+            src['cups'] = cups.run(okey_, matches_out, models, now, out_dir, extras, predict, calibrate, T, b, team_d)
+        except Exception as e:
+            src['cups'] = 'error: ' + str(e)[:100]
+    else:
+        src['cups'] = 'no configurada'
     for lg_, rows_ in extras.TABLES.items():
         for r_ in rows_:
             k_ = extras.best(r_['n'], CRESTS.keys())
