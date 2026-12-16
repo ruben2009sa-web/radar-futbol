@@ -59,15 +59,23 @@ def fetch_all(token):
     return out
 
 
+CRESTS = {}   # escudos por nombre normalizado (football-data.org)
+
+
 def norm(lg, m):
     ft = (m.get('score') or {}).get('fullTime') or {}
     h, a = m['homeTeam'], m['awayTeam']
+    for t in (h, a):
+        if t.get('crest'):
+            for k in (t.get('name'), t.get('shortName')):
+                if k:
+                    CRESTS[extras.norm_name(k)] = t['crest']
     fin = m.get('status') == 'FINISHED' and ft.get('home') is not None and ft.get('away') is not None
     return {
         'id': f"{lg}{m['id']}", 'lg': lg, 't': pdt(m['utcDate']), 'status': m.get('status'),
         'hid': h.get('id'), 'aid': a.get('id'),
         'hn': h.get('shortName') or h.get('name') or '?', 'an': a.get('shortName') or a.get('name') or '?',
-        'hf': h.get('name') or '', 'af': a.get('name') or '',
+        'hf': h.get('name') or '', 'af': a.get('name') or '', 'hc': h.get('crest'), 'ac': a.get('crest'),
         'hg': ft.get('home') if fin else None, 'ag': ft.get('away') if fin else None, 'fin': fin,
     }
 
@@ -424,7 +432,7 @@ def main(raw_by_lg, now=None, out_dir=OUT):
                      'raw': [round(x, 4) for x in pr['raw']], 'p': p, 'src': 'ml' if (W and x) else 'poisson', 'g': {k: round(v, 4) for k, v in pr['g'].items()}, 'base': [round(x, 4) for x in model['base']]}
                 hist.append(e); by_id[m['id']] = e
             matches_out.append({'id': m['id'], 'lg': lg, 'hn': m['hn'], 'an': m['an'], 't': m['t'].strftime('%Y-%m-%dT%H:%M:%SZ'),
-                                's': 'live' if m['status'] in ('IN_PLAY', 'PAUSED') else 'scheduled', 'p': p,
+                                's': 'live' if m['status'] in ('IN_PLAY', 'PAUSED') else 'scheduled', 'p': p, 'hc': m.get('hc'), 'ac': m.get('ac'),
                                 'g': {k: round(v, 4) for k, v in pr['g'].items()}, 'xg': [round(x, 2) for x in pr['xg']], 'ml': pr['ml'],
                                 'd': {'h': team_d(m['hid'], info, elo, m['t'], lg != 'CL'), 'a': team_d(m['aid'], info, elo, m['t'], lg != 'CL'),
                                       'h2h': h2h(fin_l, m['hid'], m['aid'])},
@@ -433,6 +441,11 @@ def main(raw_by_lg, now=None, out_dir=OUT):
         src = extras.enrich(matches_out, out_dir, now)
     except Exception as e:  # un fallo en los extras nunca debe tumbar la actualización
         src = {'af': 'error: ' + str(e)[:80], 'odds': 'error: ' + str(e)[:80]}
+    for lg_, rows_ in extras.TABLES.items():
+        for r_ in rows_:
+            k_ = extras.best(r_['n'], CRESTS.keys())
+            if k_:
+                r_['cr'] = CRESTS[k_]
     for m in matches_out:
         m.pop('_hf', None); m.pop('_af', None)
         e = by_id.get(m['id'])
