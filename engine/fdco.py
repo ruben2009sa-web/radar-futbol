@@ -1,0 +1,151 @@
+"""Estadísticas por partido gratis y sin clave, de football-data.co.uk (CSV públicos).
+
+De cada partido jugado saca córners, tarjetas (amarillas + rojas), tiros y tiros a puerta.
+Con la media de cada equipo (a favor y en contra, últimos 10) y la media de la liga calcula lo esperado
+en cada partido próximo. Solo biblioteca estándar. Si la descarga falla, el resto del motor sigue.
+"""
+import csv, io, urllib.request
+from datetime import datetime
+
+from extras import best, norm_name, nb_over, names
+
+BASE = 'https://www.football-data.co.uk/mmz4281/{s}/{c}.csv'
+CODES = {'EN': 'E0', 'EN2': 'E1', 'ES': 'SP1', 'DE': 'D1', 'IT': 'I1', 'FR': 'F1', 'NL': 'N1', 'PT': 'P1'}
+LAST = 10      # partidos que cuentan por equipo
+K = 3          # peso de la media de la liga para suavizar muestras pequeñas
+VR = {'c': 1.3, 't': 1.2}
+# métrica -> (columna local, columna visitante)
+COLS = {'c': ('HC', 'AC'), 's': ('HS', 'AS'), 'sot': ('HST', 'AST')}
+
+
+def seasons(now):
+    y = now.year if now.month >= 7 else now.year - 1
+    f = lambda a: f'{a % 100:02d}{(a + 1) % 100:02d}'
+    return [f(y), f(y - 1)]
+
+
+def _num(r, k):
+    try:
+        return float(r[k])
+    except Exception:
+        return None
+
+
+def parse(text):
+    """Lista de partidos con estadísticas, de más antiguo a más reciente."""
+    out = []
+    for r in csv.DictReader(io.StringIO(text.lstrip('﻿'))):
+        h, a = r.get('HomeTeam'), r.get('AwayTeam')
+        d = None
+        for fmt in ('%d/%m/%Y', '%d/%m/%y'):
+            try:
+                d = datetime.strptime((r.get('Date') or '').strip(), fmt)
+                break
+            except Exception:
+                pass
+        if not (h and a and d):
+            continue
+        row = {'d': d, 'h': h, 'a': a}
+        ok = True
+        for k, (ch, ca) in COLS.items():
+            vh, va = _num(r, ch), _num(r, ca)
+            if vh is None or va is None:
+                ok = False
+                break
+            row[k] = (vh, va)
+        yh, ya, rh, ra = (_num(r, x) for x in ('HY', 'AY', 'HR', 'AR'))
+        if not ok or None in (yh, ya):
+            continue
+        row['t'] = (yh + (rh or 0), ya + (ra or 0))
+        out.append(row)
+    out.sort(key=lambda x: x['d'])
+    return out
+
+
+def download(lg, now, get=None):
+    get = get or (lambda u: urllib.request.urlopen(urllib.request.Request(u, headers={'User-Agent': 'Mozilla/5.0'}), timeout=40).read().decode('utf-8', 'ignore'))
+    rows, cur = [], 0
+    for i, s in enumerate(reversed(seasons(now))):
+        try:
+            p = parse(get(BASE.format(s=s, c=CODES[lg])))
+        except Exception:
+            continue
+        rows += p
+        cur = len(p)  # la última iteración es la temporada en curso
+    return rows, cur
+
+
+def team_stats(rows, metric, tkey, lg_avg):
+    """Media a favor y en contra, suavizada hacia la media de la liga, últimos LAST partidos."""
+    lst = [(r[metric][0], r[metric][1]) if r['_h'] == tkey else (r[metric][1], r[metric][0]) for r in rows if tkey in (r['_h'], r['_a'])][-LAST:]
+    n = len(lst)
+    if not n:
+        return None
+    f = (sum(x[0] for x in lst) + K * lg_avg / 2) / (n + K)
+    c = (sum(x[1] for x in lst) + K * lg_avg / 2) / (n + K)
+    return f, c, n
+
+
+def forecast(m, rows):
+    pool = set()
+    for r in rows:
+        r['_h'], r['_a'] = norm_name(r['h']), norm_name(r['a'])
+        pool.add(r['_h'])
+        pool.add(r['_a'])
+    keys = []
+    for side in ('h', 'a'):
+        k = None
+        for nm in names(m, side):
+            k = best(nm, pool)
+            if k:
+                break
+        keys.append(k)
+    if not all(keys) or keys[0] == keys[1]:
+        return None
+    res, nmin = {}, 99
+    for met in ('c', 't', 's', 'sot'):
+        lg = sum(r[met][0] + r[met][1] for r in rows) / len(rows)
+        h, a = team_stats(rows, met, keys[0], lg), team_stats(rows, met, keys[1], lg)
+        if not h or not a:
+            return None
+        lh, la = (h[0] + a[1]) / 2, (a[0] + h[1]) / 2
+        e = {'h': round(lh, 2), 'a': round(la, 2), 'tot': round(lh + la, 2), 'lg': round(lg, 2),
+             'fh': [round(h[0], 1), round(h[1], 1)], 'fa': [round(a[0], 1), round(a[1], 1)]}
+        if met in VR:
+            tot = lh + la
+            base = int(tot - 0.5) + 0.5
+            e['lines'] = {f'{ln:.1f}': round(nb_over(tot, ln, VR[met]), 4) for ln in (base - 1, base, base + 1)}
+        res[met] = e
+        nmin = min(nmin, h[2], a[2])
+    res['n'] = nmin
+    return res
+
+
+def attach(up, now, get=None):
+    """Añade m['st'] (y m['cr'] si no lo puso API-Football). Devuelve el texto de estado."""
+    by_lg = {}
+    for m in up:
+        if m['lg'] in CODES:
+            by_lg.setdefault(m['lg'], []).append(m)
+    if not by_lg:
+        return 'sin partidos de ligas cubiertas'
+    n_ok, errs = 0, []
+    for lg, ms in by_lg.items():
+        rows, cur = download(lg, now, get)
+        if not rows:
+            errs.append(lg)
+            continue
+        for m in ms:
+            f = forecast(m, rows)
+            if not f:
+                continue
+            m['st'] = f
+            n_ok += 1
+            if not m.get('cr'):
+                c = f['c']
+                m['cr'] = {'lh': round(c['h'], 1), 'la': round(c['a'], 1), 'tot': round(c['tot'], 1), 'n': f['n'],
+                           'lines': c['lines'], 'h': [c['fh'][0], c['fh'][1], f['n']], 'a': [c['fa'][0], c['fa'][1], f['n']]}
+    s = f'ok · estadísticas en {n_ok} partidos'
+    if errs:
+        s += ' · sin datos de ' + ', '.join(errs)
+    return s

@@ -288,7 +288,7 @@ def load_json(p, d):
 
 def enrich(matches, out_dir, now):
     """Añade lesiones, córners y cuotas a los partidos próximos. Devuelve el estado de cada fuente."""
-    st = {'af': 'no configurada', 'odds': 'no configurada'}
+    st = {'af': 'no configurada', 'odds': 'no configurada', 'fd': 'sin datos'}
     up = [m for m in matches if m['s'] != 'final' and datetime.fromisoformat(m['t'].replace('Z', '+00:00')) < now + timedelta(days=4)]
     key = os.environ.get('API_FOOTBALL_KEY', '').strip()
     if key and up:
@@ -321,6 +321,12 @@ def enrich(matches, out_dir, now):
             st['af'] = 'error: ' + api.err
         else:
             st['af'] = f'ok · {api.used} peticiones · bajas en {n_inj} partidos · córners en {n_cr}' + (f' · aviso: {api.err}' if api.err else '')
+    if up:
+        try:
+            import fdco
+            st['fd'] = fdco.attach(up, now)
+        except Exception as e:
+            st['fd'] = 'error: ' + str(e)[:100]
     okey = os.environ.get('ODDS_API_KEY', '').strip()
     if okey and up:
         opath = os.path.join(out_dir, 'odds.json')

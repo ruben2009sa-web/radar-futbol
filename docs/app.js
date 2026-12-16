@@ -183,6 +183,7 @@ function sheetHtml(m){
   const d=m.d||{},sr=D.src||{};
   let h='<button class="sx" data-act="close" aria-label="Cerrar">✕</button><div class="mh"><span class="dot" style="background:'+L(m.lg).c+'"></span>'+L(m.lg).n+' · '+dlab(dkey(m.t)).replace(/^./,c=>c.toUpperCase())+' · '+hm(m.t)+cdTxt(m)+'</div><h2>'+esc(m.hn)+' – '+esc(m.an)+'</h2>';
   if(m.p)h+='<div class="sec">'+probBar(m)+(m.xg?'<div class="cl"><span class="tag n">Goles esperados '+f1(m.xg[0])+' – '+f1(m.xg[1])+'</span><span class="tag n">Marcador más probable '+m.ml[0]+'–'+m.ml[1]+'</span></div>':'')+'<p class="cn">Cuota justa: local '+f2(1/m.p[0])+' · empate '+f2(1/m.p[1])+' · visita '+f2(1/m.p[2])+'</p></div>';
+  h+=statTabs(m);
   /* cuotas */
   if(m.od){
     const E=edges(m);
@@ -199,18 +200,59 @@ function sheetHtml(m){
   /* lesiones */
   h+='<div class="sec"><h4>Bajas</h4>'+(m.inj?injList(m.hn,m.inj.h)+injList(m.an,m.inj.a)+'<p class="cn">Las bajas no cambian el porcentaje del modelo: son contexto para que decidas tú. Si falta una pieza clave, baja tu confianza en el pick de ese equipo.</p>':
     '<p>'+(srcOff(sr.af)?'Sin datos de bajas. Se activan con una clave gratis de API-Football (paso opcional del README).':String(sr.af||'').startsWith('error')?'No se pudieron bajar: '+esc(sr.af):'API-Football no tiene datos de bajas para este partido.')+'</p>')+'</div>';
-  /* córners */
-  if(m.cr){
-    const c=m.cr;
-    h+='<div class="sec"><h4>Córners</h4><p style="margin-top:0">Se esperan unos <b>'+f1(c.tot)+'</b> en total ('+esc(m.hn)+' '+f1(c.lh)+' · '+esc(m.an)+' '+f1(c.la)+').</p><table class="od"><thead><tr><th>Línea</th><th>Prob.</th><th>Cuota mínima</th></tr></thead><tbody>'+
-    Object.keys(c.lines).map(k=>{const p=c.lines[k];return'<tr><td>Más de '+k.replace('.',',')+'</td><td>'+pc(p)+'</td><td>'+f2(minOdds(p))+'</td></tr><tr><td>Menos de '+k.replace('.',',')+'</td><td>'+pc(1-p)+'</td><td>'+f2(minOdds(1-p))+'</td></tr>'}).join('')+'</tbody></table>'+
-    '<p class="cn">Media de córners a favor/en contra de los últimos '+c.n+'+ partidos de cada equipo, suavizada hacia la media. A diferencia de los goles, este mercado no tiene prueba histórica en la app: tómalo como orientación.</p></div>';
-  }else h+='<div class="sec"><h4>Córners</h4><p>'+(srcOff(sr.af)?'Sin datos de córners. Se activan con la clave de API-Football (paso opcional del README).':'Aún no hay suficientes partidos guardados de estos equipos. El plan gratis solo permite unas decenas de consultas por ejecución, así que se van completando día a día.')+'</p></div>';
   /* picks */
   const ps=picks(m);
   if(ps.length)h+='<div class="sec"><h4>Picks y cuota mínima</h4>'+ps.map(x=>pickRow(m,x)).join('')+'</div>';
   h+='<div class="frm"><button class="btn" data-act="toA" data-id="'+m.id+'">Analizar este partido</button><button class="btn g" data-act="copy" data-id="'+m.id+'">Copiar análisis</button></div><p class="cn" id="cpm">«Copiar análisis» deja en el portapapeles un resumen para pegarlo en cualquier asistente de IA y pedirle su opinión.</p>';
   return h;
+}
+
+/* ---------- pestañas de estadísticas de la ficha ---------- */
+const STABS=[['g','General'],['go','Goles'],['ti','Tiros'],['co','Córners'],['ta','Tarjetas']];
+function lgRate(m,f){const F=D.matches.filter(x=>x.lg===m.lg&&x.s==='final'&&x.sc);if(F.length<20)return null;return F.filter(f).length/F.length}
+function scard(lab,val,sub,pct,avg){
+  return'<div class="sc"><span>'+lab+'</span><b>'+val+'</b><i><u style="width:'+Math.max(3,Math.min(100,pct))+'%"></u></i><small>'+(avg!=null?'Media liga: <b>'+avg+'</b>':sub||'Media liga: —')+'</small></div>';
+}
+function teamRow(m,lab,e,unit){
+  return'<div class="tr2"><div class="tbx"><b>'+esc(m.hn)+'</b><span>'+f1(e.h)+'</span></div><div class="tbx"><b>'+esc(m.an)+'</b><span>'+f1(e.a)+'</span></div></div>'+
+  '<p class="cn">A favor / en contra por partido (últimos 10): '+esc(m.hn)+' '+f1(e.fh[0])+' / '+f1(e.fh[1])+' · '+esc(m.an)+' '+f1(e.fa[0])+' / '+f1(e.fa[1])+'. Media de la liga: '+f1(e.lg)+' '+unit+' por partido.</p>';
+}
+function linesTable(e,word){
+  return'<table class="od"><thead><tr><th>Línea</th><th>Prob.</th><th>Cuota mínima</th></tr></thead><tbody>'+Object.keys(e.lines).map(k=>{const p=e.lines[k];return'<tr><td>Más de '+k.replace('.',',')+'</td><td>'+pc(p)+'</td><td>'+f2(minOdds(p))+'</td></tr><tr><td>Menos de '+k.replace('.',',')+'</td><td>'+pc(1-p)+'</td><td>'+f2(minOdds(1-p))+'</td></tr>'}).join('')+'</tbody></table>';
+}
+function statTabs(m){
+  const k=S.stab||'g',st=m.st,g=m.g,sr=D.src||{};
+  let h='<div class="stabs" role="tablist">'+STABS.map(t=>'<button role="tab" class="'+(t[0]===k?'on':'')+'" data-act="stab" data-k="'+t[0]+'">'+t[1]+'</button>').join('')+'</div><div class="sec stb">';
+  const nost='<p>'+(String(sr.fd||'').startsWith('error')?'No se pudieron bajar las estadísticas: '+esc(sr.fd):'Sin estadísticas de este partido: la competición no está cubierta (por ejemplo, la Champions) o aún no hay partidos de estos equipos.')+'</p>';
+  if(k==='g'){
+    h+='<div class="sg">';
+    if(g){
+      const r25=lgRate(m,x=>x.sc[0]+x.sc[1]>2.5),r15=lgRate(m,x=>x.sc[0]+x.sc[1]>1.5),rb=lgRate(m,x=>x.sc[0]>0&&x.sc[1]>0);
+      h+=scard('Más de 2,5 goles',pc(g.o25),'',g.o25*100,r25!=null?pc(r25):null)+scard('Más de 1,5 goles',pc(g.o15),'',g.o15*100,r15!=null?pc(r15):null)+scard('Ambos marcan',pc(g.bt),'',g.bt*100,rb!=null?pc(rb):null);
+    }
+    if(m.xg)h+=scard('Goles esperados',f2(m.xg[0]+m.xg[1]),'',(m.xg[0]+m.xg[1])/6*100,null);
+    if(st){
+      h+=scard('Tarjetas esperadas',f2(st.t.tot),'',st.t.tot/st.t.lg/2*100,f2(st.t.lg))+scard('Córners esperados',f2(st.c.tot),'',st.c.tot/st.c.lg/2*100,f2(st.c.lg))+scard('Tiros esperados',f2(st.s.tot),'',st.s.tot/st.s.lg/2*100,f2(st.s.lg))+scard('Tiros a puerta esperados',f2(st.sot.tot),'',st.sot.tot/st.sot.lg/2*100,f2(st.sot.lg));
+    }
+    h+='</div>';
+    if(!st)h+=nost;
+    h+='<p class="cn">Las barras comparan con el doble de la media de la liga. Probabilidades de goles: modelo de Poisson. Córners, tarjetas y tiros: medias de los últimos 10 partidos de cada equipo (football-data.co.uk), sin prueba histórica en la app: tómalos como orientación.</p>';
+  }else if(k==='go'){
+    h+=(m.xg?'<div class="tr2"><div class="tbx"><b>'+esc(m.hn)+'</b><span>'+f2(m.xg[0])+'</span></div><div class="tbx"><b>'+esc(m.an)+'</b><span>'+f2(m.xg[1])+'</span></div></div>':'')+
+    (g?'<table class="od"><thead><tr><th>Mercado</th><th>Prob.</th><th>Cuota mínima</th></tr></thead><tbody>'+[['Más de 1,5 goles',g.o15],['Más de 2,5 goles',g.o25],['Más de 3,5 goles',g.o35],['Ambos marcan',g.bt]].map(x=>'<tr><td>'+x[0]+'</td><td>'+pc(x[1])+'</td><td>'+f2(minOdds(x[1]))+'</td></tr>').join('')+'</tbody></table>':'')+
+    (m.ml?'<p class="cn">Marcador más probable: '+m.ml[0]+'–'+m.ml[1]+'. Los goles esperados salen del modelo de Poisson de la app (ataque y defensa de cada equipo).</p>':'');
+  }else if(!st&&!(k==='co'&&m.cr)){h+=nost}
+  else if(k==='ti'){h+='<p style="margin-top:0">Tiros esperados: <b>'+f1(st.s.tot)+'</b> · a puerta: <b>'+f1(st.sot.tot)+'</b></p><h4>Tiros</h4>'+teamRow(m,'Tiros',st.s,'tiros')+'<h4>Tiros a puerta</h4>'+teamRow(m,'A puerta',st.sot,'tiros a puerta');}
+  else if(k==='co'){
+    const c=st?st.c:null;
+    if(c)h+='<p style="margin-top:0">Se esperan unos <b>'+f1(c.tot)+'</b> córners.</p>'+teamRow(m,'Córners',c,'córners')+linesTable(c);
+    else{const c2=m.cr;h+='<p style="margin-top:0">Se esperan unos <b>'+f1(c2.tot)+'</b> en total ('+esc(m.hn)+' '+f1(c2.lh)+' · '+esc(m.an)+' '+f1(c2.la)+').</p>'+linesTable(c2)}
+    h+='<p class="cn">Tómalo como orientación: no hay prueba histórica de este mercado.</p>';
+  }else if(k==='ta'){
+    h+='<p style="margin-top:0">Se esperan unas <b>'+f1(st.t.tot)+'</b> tarjetas (amarillas + rojas).</p>'+teamRow(m,'Tarjetas',st.t,'tarjetas')+linesTable(st.t)+
+    '<p class="cn">No hay datos gratuitos de qué jugador verá la amarilla: eso exige datos por jugador y alineaciones, que aquí no tengo. El árbitro y la rivalidad también cambian mucho las tarjetas y el modelo no los ve.</p>';
+  }
+  return h+'</div>';
 }
 function copyText(m){
   const d=m.d||{},t=[];
@@ -222,6 +264,7 @@ function copyText(m){
   if(d.h2h&&d.h2h.length)t.push('Duelos directos esta temporada: '+d.h2h.map(x=>x.h+' '+x.s[0]+'-'+x.s[1]+' '+x.a).join('; '));
   if(m.inj)['h','a'].forEach(s=>{const l=m.inj[s]||[];t.push('Bajas '+(s==='h'?m.hn:m.an)+': '+(l.length?l.map(x=>x.n+' ('+(x.t==='dud'?'duda':'fuera')+')').join(', '):'ninguna registrada'))});
   if(m.cr)t.push('Córners esperados: '+f1(m.cr.tot)+' en total');
+  if(m.st)t.push('Tarjetas esperadas: '+f1(m.st.t.tot)+'; tiros esperados: '+f1(m.st.s.tot)+' (a puerta '+f1(m.st.sot.tot)+')');
   if(m.od)t.push('Cuotas Winamax: 1 '+(m.od['1']||'—')+', X '+(m.od['X']||'—')+', 2 '+(m.od['2']||'—')+(m.od.o25?', más de 2,5 goles '+m.od.o25:''));
   t.push('Pregunta: ¿qué pick ves más sólido y por qué? ¿Hay algo que el modelo no tenga en cuenta (noticias, alineaciones, motivación)? Sé crítico y dime cuándo NO apostar.');
   return t.join('\n');
@@ -478,7 +521,7 @@ function viewI(){
   const row=(a,b)=>'<div class="src"><b>'+a+'</b><span>'+b+'</span></div>';
   const notif=('Notification' in window)?'<button class="btn '+(S.notify?'':'g')+'" data-act="notif" style="width:100%;margin-top:8px">'+(S.notify?'Avisos activados (desactivar)':'Activar avisos 30 min antes')+'</button><p class="cn">Funcionan solo con la app abierta o en segundo plano: sin un servidor propio, el móvil no puede avisarte con la app cerrada.</p>':'';
   return'<div class="box"><h3>Instalar en el móvil</h3><p>En Chrome abre el menú de los tres puntos y elige «Instalar app» o «Añadir a pantalla de inicio». Queda como una app más, con su icono, y funciona sin conexión con los últimos datos.</p>'+(installEv?'<button class="btn" data-act="install" style="width:100%;margin-top:6px">Instalar ahora</button>':'')+notif+'</div>'+
-  '<div class="box"><h3>Estado de las fuentes</h3>'+row('Resultados','football-data.org · '+nl)+row('Bajas y córners',srcOff(sr.af)?'no configurada (opcional)':esc(sr.af))+row('Cuotas Winamax',srcOff(sr.odds)?'no configurada (opcional)':esc(sr.odds))+'<p class="cn">Las fuentes opcionales se activan guardando su clave gratis como secreto en GitHub. Los pasos están en el README.</p></div>'+
+  '<div class="box"><h3>Estado de las fuentes</h3>'+row('Resultados','football-data.org · '+nl)+row('Córners, tarjetas y tiros',esc(sr.fd||'sin datos'))+row('Bajas (API-Football)',srcOff(sr.af)?'no configurada (opcional)':esc(sr.af))+row('Cuotas Winamax',srcOff(sr.odds)?'no configurada (opcional)':esc(sr.odds))+'<p class="cn">Las fuentes opcionales se activan guardando su clave gratis como secreto en GitHub. Los pasos están en el README.</p></div>'+
   '<div class="box"><h3>Cómo funciona</h3><ul><li><b>Modelo:</b> goles de Poisson con ataque y defensa de cada equipo y ventaja de local. De ahí salen el 1X2, la doble oportunidad, los goles y los dos marcan.</li><li><b>Aprende solo:</b> cada día GitHub ejecuta el motor, que reajusta los equipos, compara sus predicciones con lo que pasó, corrige su nitidez y entrena un modelo propio que solo usa si gana en partidos nuevos. No necesita Claude ni tu móvil encendido.</li><li><b>Forma, Elo y duelos:</b> se calculan con los resultados de cada competición.</li><li><b>Cuota mínima:</b> cuota justa (1 ÷ probabilidad) más un 5 %. Si la casa paga menos, no compensa.</li></ul></div>'+
   '<div class="box"><h3>Límites</h3><ul><li>Las bajas, los córners y las cuotas dependen de claves opcionales. API-Football gratis da 100 peticiones al día y puede no cubrir la temporada en curso; los córners se completan poco a poco.</li><li>Las cuotas son de Winamax Francia (The Odds API, 500 créditos al mes, una descarga al día). No hay córners ni MyMatch de Winamax.</li><li>No hay noticias ni una IA que razone: eso exige una API de pago. «Copiar análisis» en cada ficha te deja el resumen listo para pegarlo en cualquier asistente.</li><li>Los marcadores del plan gratis de football-data.org llegan con retraso.</li><li>Las casas usan modelos muy buenos: este no tiene por qué batirlos. Apostar a ciegas pierde dinero por el margen de la casa.</li></ul></div>'+
   '<div class="box"><h3>Juego responsable</h3><p>Solo mayores de 18. Apuesta solo dinero que puedas perder, fija un límite y no intentes recuperar pérdidas. Si el juego te preocupa, tienes ayuda gratuita en <b>jugarbien.es</b>.</p></div>';
@@ -532,6 +575,7 @@ document.addEventListener('click',e=>{
       renderBar();
     }
     else if(a==='open')openSheet(t.dataset.id);
+    else if(a==='stab'){S.stab=t.dataset.k;const m=D.matches.find(x=>x.id===S.sheet);if(m){const sp=$('#sp'),y=sp.scrollTop;sp.innerHTML=sheetHtml(m);sp.scrollTop=y}}
     else if(a==='close')closeSheet();
     else if(a==='toA'){A.mid=t.dataset.id;closeSheet();S.tab='a';render();window.scrollTo({top:0})}
     else if(a==='copy'){const m=D.matches.find(x=>x.id===t.dataset.id);if(m)copy(copyText(m))}
