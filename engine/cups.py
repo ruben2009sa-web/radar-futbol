@@ -132,7 +132,7 @@ def fit_lambdas(predict, p, o25=None):
     return best[1], best[2]
 
 
-def run(key, matches_out, models, now, out_dir, extras, predict, calibrate, T, b, team_d):
+def run(key, matches_out, models, now, out_dir, extras, predict, calibrate, T, b, team_d, crests=None):
     """Añade los partidos de copas a matches_out. models: liga -> (modelo, ms, feats, elo, info, fin)."""
     path = os.path.join(out_dir, 'cups.json')
     try:
@@ -206,5 +206,10 @@ def run(key, matches_out, models, now, out_dir, extras, predict, calibrate, T, b
         if wm:
             row['od'] = {k: wm[k] for k in ('1', 'X', '2', 'o25', 'u25') if k in wm}
             row['od']['t'] = stamp
+        if crests:
+            for side, nm_ in (('hc', e['h']), ('ac', e['a'])):
+                k_ = extras.best(nm_, crests.keys())
+                if k_:
+                    row[side] = crests[k_]
         matches_out.append(row)
     return f'{status} · modelo propio en {n}, por cuotas en {nm}' + (f' · créditos {rem:g}' if rem is not None else '')

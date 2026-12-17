@@ -271,7 +271,7 @@ nav{position:sticky;top:0;z-index:6;background:var(--card);border-bottom:1px sol
 .fv{color:#f5a300;font-style:normal;margin-left:2px;font-size:13px}
 .mrp{display:flex;gap:4px}
 .mrp span{min-width:34px;text-align:center;padding:5px 0;border-radius:7px;background:var(--bg);font:600 12px var(--f1);color:var(--mute)}
-.mrp span.top{background:var(--accbg);color:var(--acc)}
+.mrp span.tp{background:var(--accbg);color:var(--acc)}
 .mrs{grid-column:2/4;font-size:11px;color:var(--mute);margin-top:7px}
 .cr{border-radius:50%;object-fit:contain;flex:none;vertical-align:middle}
 .cr.ph{display:inline-grid;place-items:center;background:var(--bg);color:var(--mute);font:700 11px var(--f1)}

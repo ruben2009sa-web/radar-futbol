@@ -147,7 +147,7 @@ const cdTxt=m=>{const d=Date.parse(m.t)-now();if(d<=0||d>48*36e5)return'';const 
 function card(m){
   const started=Date.parse(m.t)<=now(),d=m.d||{};
   const pr=m.p?m.p.map(x=>Math.round(x*100)):null,mx=pr?Math.max.apply(null,pr):0;
-  const cell=(v,k)=>'<span class="'+k+(v===mx?' top':'')+'">'+v+'</span>';
+  const cell=(v,k)=>'<span class="'+k+(v===mx?' tp':'')+'">'+v+'</span>';
   const sub=[];
   if(m.xg)sub.push('Goles '+f1(m.xg[0]+m.xg[1]));
   if(m.st)sub.push('Córners '+f1(m.st.c.tot));

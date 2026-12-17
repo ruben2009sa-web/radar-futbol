@@ -445,7 +445,7 @@ def main(raw_by_lg, now=None, out_dir=OUT):
     okey_ = os.environ.get('ODDS_API_KEY', '').strip()
     if okey_:
         try:
-            src['cups'] = cups.run(okey_, matches_out, models, now, out_dir, extras, predict, calibrate, T, b, team_d)
+            src['cups'] = cups.run(okey_, matches_out, models, now, out_dir, extras, predict, calibrate, T, b, team_d, CRESTS)
         except Exception as e:
             src['cups'] = 'error: ' + str(e)[:100]
     else:
