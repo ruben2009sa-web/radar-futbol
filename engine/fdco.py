@@ -251,6 +251,11 @@ def lg_stat(rows):
 
 def attach(up, now, get=None, tables=None):
     """Añade m['st'] y m['tb'] (y m['cr'] si no lo puso API-Football). Devuelve el texto de estado."""
+    # clasificación de todas las ligas bajadas, aunque estén de parón y no tengan partidos próximos
+    if tables is not None:
+        for lg, (rows, cur) in ROWS.items():
+            if cur >= 20:
+                tables[lg] = build_table(rows[-cur:])
     by_lg = {}
     for m in up:
         if m['lg'] in CODES:
