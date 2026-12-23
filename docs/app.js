@@ -428,7 +428,7 @@ function confidence(m){
     pts+=1;const G=gap(m);
     if(!G)why.push('sale de las cuotas de varias casas, sin modelo propio para contrastar');
     else{const x=Math.abs(G[1]);if(x<.05){pts+=1;why.push('las cuotas y mi modelo coinciden')}else if(x<.1)why.push('las cuotas y mi modelo difieren algo');else{pts-=1;why.push('las cuotas y mi modelo difieren mucho: puede haber bajas o noticias que no veo')}}
-  }else{pts-=1;why.push('todavía sin cuotas: sale solo de mi modelo, que falla algo más que el mercado')}
+  }else why.push('todavía sin cuotas: sale solo de mi modelo, que falla algo más que el mercado');
   const inj=injCount(m);if(inj>=2){pts-=1;why.push('hay varias bajas')}
   return{l:pts>=4?'Alta':pts>=2?'Media':'Baja',pts,why};
 }

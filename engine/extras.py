@@ -30,7 +30,7 @@ ALIAS = {'spurs': 'tottenham', 'wolves': 'wolverhampton', 'man utd': 'manchester
          'man city': 'manchester city',
          # así escribe football-data.co.uk a equipos que si no se confunden con otros
          'ath madrid': 'atletico madrid', 'atleti': 'atletico madrid', 'ath bilbao': 'athletic', 'athletic club': 'athletic', 'athletic bilbao': 'athletic',
-         'paris sg': 'paris saint germain', 'sp lisbon': 'sporting', 'sporting cp': 'sporting', 'sporting lisbon': 'sporting',
+         'paris sg': 'paris saint germain', 'stade rennais': 'rennes', 'stade rennais fc 1901': 'rennes', 'sp lisbon': 'sporting', 'sporting cp': 'sporting', 'sporting lisbon': 'sporting',
          'sporting clube de portugal': 'sporting', 'sp gijon': 'sporting gijon', 'sp braga': 'braga', 'sporting clube de braga': 'braga',
          'guimaraes': 'vitoria', 'vitoria sc': 'vitoria', 'vitoria guimaraes': 'vitoria', 'nijmegen': 'nec', 'nec nijmegen': 'nec', 'nottm forest': 'nottingham forest', 'psg': 'paris saint germain'}
 
@@ -341,7 +341,7 @@ def enrich(matches, out_dir, now):
     if up:
         try:
             import fdco
-            st['fd'] = fdco.attach(up, now, tables=TABLES)
+            st['fd'] = fdco.attach([m for m in matches if m['s'] != 'final'], now, tables=TABLES)
         except Exception as e:
             st['fd'] = 'error: ' + str(e)[:100]
     okey = os.environ.get('ODDS_API_KEY', '').strip()
@@ -361,7 +361,7 @@ def enrich(matches, out_dir, now):
     if up:
         try:
             import scorers
-            st['sc'], sd = scorers.run(up, out_dir, now)
+            st['sc'], sd = scorers.run([m for m in matches if m['s'] != 'final'], out_dir, now)
             SCORERS.update(sd)
         except Exception as e:
             st['sc'] = 'error: ' + str(e)[:100]
