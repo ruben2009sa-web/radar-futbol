@@ -62,16 +62,16 @@ function effOdd(id){
 function valueTxt(id,p){
   const x=effOdd(id);
   if(!x)return['',''];
-  const e=p*x.o-1,pre=x.auto?'Winamax · ':'';
-  if(e>=.05)return['g',pre+'Valor +'+f1(e*100)+' %'];
-  if(e>0)return['y',pre+'Marginal +'+f1(e*100)+' %'];
-  return['r',pre+'No compensa: necesita '+f2(minOdds(p))];
+  const e=p*x.o-1;
+  if(x.auto)return['r','Margen de Winamax: '+f1(Math.max(0,-e*100))+' %'];
+  if(e>=.05)return['g','Paga un '+f1(e*100)+' % más de lo justo'];
+  if(e>0)return['y','Paga más o menos lo justo'];
+  return['r','Paga poco: lo mínimo sería '+f2(minOdds(p))];
 }
-function edges(m){
-  if(!m.od||!m.p)return[];
-  return OK.filter(k=>m.od[k]>1).map(k=>{const p=kprob(m,k),o=m.od[k];return{k,l:klabel(m,k),p,o,e:p*o-1}});
-}
-const hasValue=m=>edges(m).some(x=>x.e>=.05);
+const mktOdds=m=>m.od&&m.od['1']>1&&m.od.X>1&&m.od['2']>1;
+/* mayor diferencia entre el modelo propio y el mercado: [índice, puntos] */
+const gap=m=>{if(!m.pm||m.by!=='mercado')return null;let b=0;for(let i=1;i<3;i++)if(Math.abs(m.pm[i]-m.p[i])>Math.abs(m.pm[b]-m.p[b]))b=i;return[b,m.pm[b]-m.p[b]]};
+const isClear=m=>!!m.p&&Math.max(m.p[0],m.p[2])>=.6;
 const injCount=m=>m.inj?(m.inj.h||[]).length+(m.inj.a||[]).length:0;
 
 /* ---------- filtros ---------- */
@@ -79,10 +79,11 @@ const lgOK=m=>S.lg==='all'||m.lg===S.lg;
 const mq=m=>{if(!S.q)return true;const q=ns(S.q.trim());return ns(m.hn).includes(q)||ns(m.an).includes(q)};
 const mRange=m=>S.range==='all'||(S.range==='hoy'?dkey(m.t)===dkey(now()):dayDiff(dkey(m.t))===1);
 const isFav=m=>S.fav.includes(m.hn)||S.fav.includes(m.an);
-const mOK=m=>lgOK(m)&&mRange(m)&&mq(m)&&(!S.fv||isFav(m))&&(!S.vo||hasValue(m))&&(!S.ib||injCount(m)>0);
+const mOK=m=>lgOK(m)&&mRange(m)&&mq(m)&&(!S.fv||isFav(m))&&(!S.vo||isClear(m))&&(!S.ib||injCount(m)>0);
 function syncFlt(){
   $('#flt').hidden=!(S.tab==='p'||S.tab==='k');
   document.querySelectorAll('#flt [data-range]').forEach(b=>b.setAttribute('aria-pressed',S.range===b.dataset.range));
+  const ib=$('#flt [data-k=ib]');if(ib)ib.hidden=srcOff((D.src||{}).af);
   document.querySelectorAll('#flt [data-act=tg]').forEach(b=>b.setAttribute('aria-pressed',!!S[b.dataset.k]));
 }
 
@@ -194,7 +195,6 @@ function card(m){
   if(m.xg)sub.push('<span>Goles <b>'+f1(m.xg[0]+m.xg[1])+'</b></span>');
   if(m.st)sub.push('<span>Córners <b>'+f1(m.st.c.tot)+'</b></span><span>Tarjetas <b>'+f1(m.st.t.tot)+'</b></span>');
   const ic=injCount(m);if(ic)sub.push('<span><b>'+ic+'</b> baja'+(ic>1?'s':'')+'</span>');
-  if(hasValue(m))sub.push('<span class="val">Con valor</span>');
   const d=Date.parse(m.t)-now(),mi=Math.round(d/6e4);
   return'<article class="mr" data-open="'+m.id+'" tabindex="0" role="button" aria-label="'+esc(m.hn)+' – '+esc(m.an)+', '+hm(m.t)+(pr?'. Local '+pr[0]+' %, empate '+pr[1]+' %, visitante '+pr[2]+' %':'')+'"><div class="mrt"><b>'+hm(m.t)+'</b><small>'+(started?'<span class="live">En juego</span>':d>48*36e5?'':'en '+(mi<60?mi+' min':Math.round(mi/60)+' h'))+'</small></div>'+
   '<div><div class="mrn">'+team(true,m.hn,pr&&pr[0])+team(false,m.an,pr&&pr[2])+'</div>'+(pr?beam(m):'')+(sub.length?'<div class="mrs">'+sub.join('')+'</div>':'')+'</div></article>';
@@ -237,9 +237,10 @@ function oddsHtml(m){
   const sr=D.src||{};let h='';
   /* cuotas */
   if(m.od){
-    const E=edges(m);
-    h+='<div class="sec"><h4>Cuotas de Winamax</h4><table class="od"><thead><tr><th>Mercado</th><th>Cuota</th><th>Modelo</th><th>Ventaja</th></tr></thead><tbody>'+E.map(x=>{const c=x.e>=.05?'g':x.e>0?'y':'r';return'<tr><td>'+esc(x.l)+'</td><td>'+f2(x.o)+'</td><td>'+pc(x.p)+'</td><td class="'+c+'">'+(x.e>0?'+':'−')+f1(Math.abs(x.e)*100)+' %</td></tr>'}).join('')+'</tbody></table>'+
-    '<p class="cn">Winamax Francia, cuotas '+ago(m.od.t)+'. En Winamax España pueden diferir y cambian. Ventaja = probabilidad del modelo × cuota − 1. Una ventaja grande casi siempre es un error del modelo o una baja que no ve, no un regalo.</p></div>';
+    const cp=(k,i)=>m.od[k]>1?'<tr><td>'+esc(klabel(m,k))+'</td><td>'+f2(m.od[k])+'</td><td>'+pc(kprob(m,k))+'</td><td class="r">'+(i!=null&&m.pm?pc(m.pm[i]):'—')+'</td></tr>':'';
+    const mg=mktOdds(m)?1/m.od['1']+1/m.od.X+1/m.od['2']-1:null;
+    h+='<div class="sec"><h4>Cuotas de Winamax</h4><table class="od"><thead><tr><th>Resultado</th><th>Cuota</th><th>Prob.</th><th>Mi modelo</th></tr></thead><tbody>'+cp('1',0)+cp('X',1)+cp('2',2)+cp('o25')+cp('u25')+'</tbody></table>'+
+    '<p class="cn">Winamax Francia, cuotas '+ago(m.od.t)+'; en España pueden cambiar. «Prob.» es la que usa la app.'+(mg!=null?' La casa se queda en este partido un margen del '+f1(mg*100)+' %.':'')+'</p></div>';
   }else h+='<div class="sec"><h4>Cuotas de Winamax</h4><p>'+(srcOff(sr.odds)?'Sin cuotas automáticas. Se activan con una clave gratis de The Odds API (paso opcional del README); mientras tanto, escribe tú la cuota en cada pick.':String(sr.odds||'').startsWith('error')?'No se pudieron bajar las cuotas: '+esc(sr.odds):'Winamax no ha publicado todavía este partido o no se pudo emparejar.')+'</p></div>';
   return h;
 }
@@ -422,12 +423,14 @@ function radarSvg(m){
 function confidence(m){
   let pts=0;const why=[];
   const n=Math.min(m.pf&&m.pf.h&&m.pf.h.a?m.pf.h.a.n:0,m.pf&&m.pf.a&&m.pf.a.a?m.pf.a.a.n:0);
-  if(n>=10){pts+=2;why.push('hay '+n+'+ partidos de cada equipo esta temporada')}else if(n>=6){pts+=1;why.push('muestra media ('+n+' partidos)')}else why.push('pocos partidos de referencia');
-  if(m.od&&m.od['1']&&m.od['X']&&m.od['2']){const o=m.od,i1=1/o['1'],ix=1/o['X'],i2=1/o['2'],t=i1+ix+i2,dif=Math.max(Math.abs(m.p[0]-i1/t),Math.abs(m.p[1]-ix/t),Math.abs(m.p[2]-i2/t));
-    if(dif<.06){pts+=2;why.push('el modelo y Winamax coinciden')}else if(dif<.12){pts+=1;why.push('el modelo y Winamax difieren algo')}else why.push('el modelo y Winamax difieren mucho')}
-  else why.push('sin cuotas para contrastar');
-  const inj=injCount(m);if(inj>=2){pts-=1;why.push('hay bajas que el modelo no ve')}
-  return{l:pts>=3?'Alta':pts>=2?'Media':'Baja',pts,why};
+  if(n>=10){pts+=2;why.push('hay '+n+'+ partidos de cada equipo esta temporada')}else if(n>=6){pts+=1;why.push('muestra media ('+n+' partidos)')}else why.push('faltan estadísticas de alguno de los equipos');
+  if(m.by==='mercado'){
+    pts+=1;const G=gap(m);
+    if(!G)why.push('sale de las cuotas de varias casas, sin modelo propio para contrastar');
+    else{const x=Math.abs(G[1]);if(x<.05){pts+=1;why.push('las cuotas y mi modelo coinciden')}else if(x<.1)why.push('las cuotas y mi modelo difieren algo');else{pts-=1;why.push('las cuotas y mi modelo difieren mucho: puede haber bajas o noticias que no veo')}}
+  }else{pts-=1;why.push('todavía sin cuotas: sale solo de mi modelo, que falla algo más que el mercado')}
+  const inj=injCount(m);if(inj>=2){pts-=1;why.push('hay varias bajas')}
+  return{l:pts>=4?'Alta':pts>=2?'Media':'Baja',pts,why};
 }
 function analysisHtml(m){
   if(!m.p)return'<p>Sin datos del modelo para este partido.</p>';
@@ -435,8 +438,8 @@ function analysisHtml(m){
   const fav=ph>=pa?m.hn:m.an,pfav=Math.max(ph,pa),sec=[];
   const GEP=f=>f.replace(/W/g,'G').replace(/D/g,'E').replace(/L/g,'P').split('').join(' ');
   const p0=[];
-  if(m.cup)p0.push(m.mk?'Partido de copa sin modelo propio (alguno de los equipos no está en una liga que sigo): las probabilidades salen de las cuotas de las casas sin su margen.':'Partido de copa: uso el modelo de la liga de los dos equipos. En copa influyen las rotaciones y los equipos inferiores, así que fíate menos.');
-  p0.push(pfav<.42?'Partido muy igualado: el modelo da '+pc(ph)+' al local, '+pc(pd)+' al empate y '+pc(pa)+' a la visita.':esc(fav)+' parte como favorito con un '+pc(pfav)+' de ganar (cuota justa '+f2(1/pfav)+'); el empate vale un '+pc(pd)+'.');
+  if(m.cup)p0.push(m.mk?'Partido de copa sin modelo propio (alguno de los equipos no está en una liga que sigo): todo sale de las cuotas.':'Partido de copa. Influyen las rotaciones y los equipos inferiores, así que fíate menos.');
+  p0.push(pfav<.42?'Partido muy igualado: '+pc(ph)+' al local, '+pc(pd)+' al empate y '+pc(pa)+' a la visita.':esc(fav)+' parte como favorito con un '+pc(pfav)+' de ganar (cuota justa '+f2(1/pfav)+'); el empate vale un '+pc(pd)+'.');
   if(m.xg)p0.push('Los goles esperados son '+f1(m.xg[0])+' para '+esc(m.hn)+' y '+f1(m.xg[1])+' para '+esc(m.an)+' (total '+f1(m.xg[0]+m.xg[1])+')'+(lg?', frente a unos '+f1(lg.g)+' de media en la liga':'')+'.');
   sec.push(['Panorama',p0]);
   const p1=[];
@@ -473,14 +476,17 @@ function analysisHtml(m){
   if(p4.length)sec.push(['Córners, tarjetas y tiros',p4]);
   const p5=[];
   if(d.h2h&&d.h2h.length){let w1=0,w2=0,dr=0;d.h2h.forEach(x=>{const s2=x.s;if(s2[0]===s2[1])dr++;else if((s2[0]>s2[1])===(x.h===m.hn))w1++;else w2++});p5.push('Duelos directos esta temporada: '+esc(m.hn)+' '+w1+', empates '+dr+', '+esc(m.an)+' '+w2+'. Es una muestra pequeña, así que pesa poco.')}
-  if(m.inj){['h','a'].forEach(sd=>{const l=(m.inj[sd]||[]).filter(x=>x.t!=='dud');if(l.length)p5.push('Bajas en '+esc(sd==='h'?m.hn:m.an)+': '+l.slice(0,4).map(x=>esc(x.n)).join(', ')+'. El modelo no las tiene en cuenta.')})}
+  if(m.inj){['h','a'].forEach(sd=>{const l=(m.inj[sd]||[]).filter(x=>x.t!=='dud');if(l.length)p5.push('Bajas en '+esc(sd==='h'?m.hn:m.an)+': '+l.slice(0,4).map(x=>esc(x.n)).join(', ')+(m.by==='mercado'?'. Las cuotas suelen tenerlas ya en cuenta.':'. El modelo no las tiene en cuenta.'))})}
   if(p5.length)sec.push(['Duelos y bajas',p5]);
   const p6=[];
-  if(m.od){const E=edges(m).filter(x=>x.e>0).sort((x,y)=>y.e-x.e)[0];
-    if(E)p6.push('Contra Winamax, la mayor diferencia está en «'+esc(E.l)+'»: el modelo da '+pc(E.p)+' y la cuota '+f2(E.o)+' implica menos. Es una ventaja teórica de '+f1(E.e*100)+' %, pero casi siempre refleja algo que el modelo no ve (alineaciones, bajas, motivación). Confírmalo antes de apostar.');
-    else p6.push('Las cuotas de Winamax no dejan ninguna ventaja clara sobre el modelo en los mercados principales.')}
-  else p6.push('No hay cuotas automáticas de este partido. Compara con la cuota mínima de cada selección en la pestaña Mercados.');
-  sec.push(['Cuotas',p6]);
+  const tri=q=>pc(q[0])+' / '+pc(q[1])+' / '+pc(q[2]);
+  if(m.by==='mercado'){
+    p6.push('La app parte de las cuotas '+(m.cup?'de varias casas':'de Winamax')+' sin el margen de la casa: '+tri(m.p)+' (local, empate, visitante).');
+    const G=gap(m);
+    if(G){const who=[esc(m.hn),'el empate',esc(m.an)][G[0]],pts=Math.round(Math.abs(G[1])*100);
+      p6.push('Mi modelo, con goles y tiros a puerta, da '+tri(m.pm)+'. '+(pts<5?'Coinciden, y eso refuerza el pronóstico.':'La mayor diferencia es '+who+': el modelo le da '+pts+' puntos '+(G[1]>0?'más':'menos')+'. '+(pts>=10?'Es mucha: suele deberse a una baja, rotaciones o un cambio reciente que el modelo no ve. ':'')+'En las pruebas, cuando no coinciden acierta más el mercado.'))}
+  }else p6.push('Aún no hay cuotas de este partido (llegan unos 3 días antes), así que el pronóstico es solo de mi modelo. Es algo menos fiable y puede moverse cuando aparezcan.');
+  sec.splice(1,0,['Mercado y modelo',p6]);
   const c=confidence(m),ml=marketList(m);let top='';
   if(ml){
     const all=[];ml.g.forEach(gr=>{if(['Total de goles','Doble oportunidad','Empate no apuesta'].includes(gr[0]))gr[1].forEach(x=>all.push(gr[0]==='Total de goles'?[x[0]+' goles',x[1]]:x))});
@@ -528,14 +534,14 @@ function statTabs(m){
     }
     h+='</div>';
     if(!st)h+=nost;
-    h+='<p class="cn">Las barras comparan con el doble de la media de la liga. Probabilidades de goles: modelo de Poisson. Córners, tarjetas y tiros: medias de los últimos 10 partidos de cada equipo (football-data.co.uk), sin prueba histórica en la app: tómalos como orientación.</p>';
+    h+='<p class="cn">Las barras comparan con el doble de la media de la liga. Córners, tarjetas y tiros se calculan con los últimos 40 partidos de cada equipo.</p>';
   }else if(k==='go'){
     h+=(m.xg?'<div class="tr2"><div class="tbx"><b>'+esc(m.hn)+'</b><span>'+f2(m.xg[0])+'</span></div><div class="tbx"><b>'+esc(m.an)+'</b><span>'+f2(m.xg[1])+'</span></div></div>':'')+
     (g?'<table class="od"><thead><tr><th>Mercado</th><th>Prob.</th><th>Cuota mínima</th></tr></thead><tbody>'+[['Más de 1,5 goles',g.o15],['Más de 2,5 goles',g.o25],['Más de 3,5 goles',g.o35],['Ambos marcan',g.bt]].map(x=>'<tr><td>'+x[0]+'</td><td>'+pc(x[1])+'</td><td>'+f2(minOdds(x[1]))+'</td></tr>').join('')+'</tbody></table>':'')+
-    (m.ml?'<p class="cn">Marcador más probable: '+m.ml[0]+'–'+m.ml[1]+'. Los goles esperados salen del modelo de Poisson de la app (ataque y defensa de cada equipo).</p>':'')+scorersHtml(m);
+    (m.ml?'<p class="cn">Marcador más probable: '+m.ml[0]+'–'+m.ml[1]+'. Los goles esperados encajan con las probabilidades de la app: todos los mercados salen de la misma cuenta.</p>':'')+scorersHtml(m);
   }else if(k==='mk'){
     const ml=marketList(m);
-    h+=ml?ml.g.map(gr=>'<h4>'+gr[0]+'</h4><table class="od"><thead><tr><th></th><th>Prob.</th><th>Cuota mín.</th></tr></thead><tbody>'+gr[1].map(x=>mkRow(x[0],x[1])).join('')+'</tbody></table>').join('')+'<h4>Marcadores más probables</h4><div class="exs">'+ml.ex.map(x=>'<span><b>'+x[0]+'</b>'+pc(x[1])+'</span>').join('')+'</div><p class="cn">Salen del mismo modelo de goles (Poisson) ajustado a las probabilidades 1X2 de la app. La cuota mínima es la que deja un margen del 5 %: si tu casa paga menos, no compensa.</p>':'<p>Sin datos del modelo para este partido.</p>';
+    h+=ml?ml.g.map(gr=>'<h4>'+gr[0]+'</h4><table class="od"><thead><tr><th></th><th>Prob.</th><th>Cuota mín.</th></tr></thead><tbody>'+gr[1].map(x=>mkRow(x[0],x[1])).join('')+'</tbody></table>').join('')+'<h4>Marcadores más probables</h4><div class="exs">'+ml.ex.map(x=>'<span><b>'+x[0]+'</b>'+pc(x[1])+'</span>').join('')+'</div><p class="cn">Todos salen de la misma cuenta de goles, ajustada a las probabilidades de la app. La cuota mínima es la que deja un margen del 5 %: si tu casa paga menos, no compensa.</p>':'<p>Sin datos del modelo para este partido.</p>';
   }else if(k==='cm'){h+=compareHtml(m)}
   else if(k==='fo'){h+=(m.rc||m.tr?recentHtml(m)+trendHtml(m):nost)}
   else if(k==='cl'){h+=tableHtml(m)}
@@ -545,17 +551,18 @@ function statTabs(m){
     const c=st?st.c:null;
     if(c)h+='<p style="margin-top:0">Se esperan unos <b>'+f1(c.tot)+'</b> córners.</p>'+teamRow(m,'Córners',c,'córners')+linesTable(c);
     else{const c2=m.cr;h+='<p style="margin-top:0">Se esperan unos <b>'+f1(c2.tot)+'</b> en total ('+esc(m.hn)+' '+f1(c2.lh)+' · '+esc(m.an)+' '+f1(c2.la)+').</p>'+linesTable(c2)}
-    h+='<p class="cn">Tómalo como orientación: no hay prueba histórica de este mercado.</p>';
+    h+='<p class="cn">Los córners son muy difíciles de predecir: en 971 partidos de esta temporada, esto mejoró muy poco a decir siempre la media de la liga.</p>';
   }else if(k==='ta'){
     h+='<p style="margin-top:0">Se esperan unas <b>'+f1(st.t.tot)+'</b> tarjetas (amarillas + rojas).</p>'+teamRow(m,'Tarjetas',st.t,'tarjetas')+linesTable(st.t)+
-    '<p class="cn">No hay datos gratuitos de qué jugador verá la amarilla: eso exige datos por jugador y alineaciones, que aquí no tengo. El árbitro y la rivalidad también cambian mucho las tarjetas y el modelo no los ve.</p>';
+    '<p class="cn">En 971 partidos de esta temporada, esto mejoró algo a decir siempre la media de la liga. No hay datos gratuitos de qué jugador verá la amarilla: eso exige datos por jugador y alineaciones, que aquí no tengo. El árbitro y la rivalidad también cambian mucho las tarjetas y el modelo no los ve.</p>';
   }
   return h+'</div>';
 }
 function copyText(m){
   const d=m.d||{},t=[];
   t.push('Partido: '+m.hn+' – '+m.an+' ('+L(m.lg).n+', '+dlab(dkey(m.t))+' '+hm(m.t)+')');
-  if(m.p)t.push('Probabilidades del modelo: local '+pc(m.p[0])+', empate '+pc(m.p[1])+', visita '+pc(m.p[2]));
+  if(m.p)t.push('Probabilidades: local '+pc(m.p[0])+', empate '+pc(m.p[1])+', visita '+pc(m.p[2]));
+  if(m.by)t.push(m.by==='mercado'?'Origen: cuotas sin margen'+(m.pm?'; el modelo propio da '+m.pm.map(pc).join(' / '):''):'Origen: modelo propio, aún sin cuotas');
   if(m.xg)t.push('Goles esperados '+f1(m.xg[0])+' – '+f1(m.xg[1])+'; marcador más probable '+m.ml[0]+'-'+m.ml[1]);
   if(m.g)t.push('Más de 2,5 goles: '+pc(m.g.o25)+'; ambos marcan: '+pc(m.g.bt));
   ['h','a'].forEach(s=>{const x=d[s];if(x)t.push((s==='h'?m.hn:m.an)+': forma '+(x.f||'—')+(x.gf!=null?', '+f1(x.gf)+' goles a favor y '+f1(x.ga)+' en contra (últimos 5)':'')+(x.pos?', puesto '+x.pos+' ('+x.pts+' pts)':'')+(x.elo?', Elo '+x.elo:''))});
@@ -614,12 +621,11 @@ function avHtml(){
   }
   const ev=pj*o-1;
   let cls,tit,txt;
-  if(ev>=.05){cls='g';tit='Tiene valor: la haría, con importe pequeño';txt='Según el modelo, por cada euro ganas de media '+f1(ev*100)+' céntimos. Es una estimación y puede fallar.'}
-  else if(ev>0){cls='y';tit='Dudosa: yo pasaría';txt='La ventaja es de solo '+f1(ev*100)+' céntimos por euro. Cualquier error del modelo la borra.'}
-  else{cls='r';tit='No la haría';txt='Con esa cuota pierdes de media '+f1(-ev*100)+' céntimos por cada euro. Necesitarías una cuota de al menos '+f2(mo)+'.'}
+  if(ev>=.05){cls='g';tit='Paga más de lo justo';txt='Un '+f1(ev*100)+' % más, según la app. Desconfía: en las pruebas, apostar donde mi modelo veía ventaja perdió dinero. Suele significar que falta un dato, como una baja o una rotación.'}
+  else if(ev>0){cls='y';tit='Paga lo justo';txt='La diferencia es de solo '+f1(ev*100)+' céntimos por euro. Cualquier error la borra.'}
+  else{cls='r';tit='No compensa';txt='Con esa cuota perderías de media '+f1(-ev*100)+' céntimos por cada euro. Necesitarías una cuota de al menos '+f2(mo)+'.'}
   h+='<div class="vd '+cls+'"><b>'+tit+'</b>'+txt;
   if(ev<=0&&T.length>1){const w=T.reduce((a,b)=>b.p<a.p?b:a),np=pj/w.p;h+='<p>Si quitas «'+esc(klabel(w.m,w.k))+'» (la más floja, '+pc(w.p)+'), la probabilidad sube al '+pc(np)+' y la cuota mínima baja a '+f2(minOdds(np))+'.</p>'}
-  if(ev>0){const f=(pj*o-1)/(o-1),st=Math.min(.02,f/4)*bank;h+='<p>'+(bank>0?'Importe orientativo: '+f2(st)+' € (máximo un 2 % de tu banco).':'Pon tu banco abajo para calcular el importe. Como máximo, un 1-2 % de tu banco.')+'</p>'}
   h+='</div><p class="cn">Acertarías unas '+Math.round(pj*100)+' de cada 100 veces y fallarías '+(100-Math.round(pj*100))+'.</p>';
   if(s>0)h+='<p class="cn">Con '+f2(s)+' €: si aciertas cobras '+f2(s*o)+' € (ganas '+f2(s*(o-1))+' €); si fallas pierdes '+f2(s)+' €. Valor esperado: '+(ev>=0?'+':'−')+f2(Math.abs(s*ev))+' €.</p>';
   if(T.length>=3)h+='<p class="wn">Con '+T.length+' selecciones, cada una añade el margen de la casa y un posible fallo. Las combinadas largas son las que más pierden.</p>';
@@ -633,7 +639,7 @@ function viewA(){
   '<div class="frm"><select class="f" id="am" aria-label="Partido">'+ms.map(m=>'<option value="'+m.id+'"'+(m.id===A.mid?' selected':'')+'>'+esc(m.hn)+' – '+esc(m.an)+' · '+dlab(dkey(m.t)).split(' · ').pop()+' '+hm(m.t)+'</option>').join('')+'</select>'+
   '<select class="f" id="ak" aria-label="Mercado">'+marketOpts()+'</select><button class="btn f" data-act="aadd">Añadir selección</button></div></div>'+
   (A.legs.length?'<div class="box"><h3>Tu apuesta</h3>'+A.legs.map((l,i)=>{const m=D.matches.find(x=>x.id===l.mid);return m?'<div class="lg"><div class="x"><b>'+esc(klabel(m,l.k))+'</b><small>'+esc(m.hn)+' – '+esc(m.an)+'</small></div><button class="sm" data-act="arem" data-i="'+i+'" aria-label="Quitar">✕</button></div>':''}).join('')+
-  '<div class="frm" style="margin-top:10px"><input id="ao" inputmode="decimal" placeholder="Cuota total" value="'+esc(A.odds)+'"><input id="as" inputmode="decimal" placeholder="Importe €" value="'+esc(A.stake)+'"><input class="f" id="ab" inputmode="decimal" placeholder="Mi banco € (opcional, para el importe)" value="'+esc(A.bank)+'"></div>'+
+  '<div class="frm" style="margin-top:10px"><input id="ao" inputmode="decimal" placeholder="Cuota total" value="'+esc(A.odds)+'"><input id="as" inputmode="decimal" placeholder="Importe €" value="'+esc(A.stake)+'"><input class="f" id="ab" inputmode="decimal" placeholder="Mi banco € (opcional)" value="'+esc(A.bank)+'"></div>'+
   '<div id="av">'+avHtml()+'</div><div class="frm" style="margin-top:10px"><button class="btn g" data-act="aclear">Vaciar</button><button class="btn" data-act="alog">Apuntar en el historial</button></div></div>':'');
 }
 
@@ -705,7 +711,7 @@ function cbHtml(){
 function viewC(){
   return'<div class="box"><h3>Combinadas para hoy</h3><p>Dime tu presupuesto y reparto el dinero en tres combinadas: una segura, una equilibrada y una ambiciosa. Elijo en cada una la más probable que llega a su cuota objetivo.</p>'+
   '<div class="frm"><input class="f" id="cb" inputmode="decimal" placeholder="Presupuesto de hoy €" value="'+esc(S.budget)+'"><select class="f" id="cp" aria-label="Reparto"><option value="prudente"'+(S.prof==='prudente'?' selected':'')+'>Prudente: solo la segura</option><option value="mixto"'+(S.prof==='mixto'?' selected':'')+'>Mixto: 50 / 35 / 15 %</option><option value="atrevido"'+(S.prof==='atrevido'?' selected':'')+'>Atrevido: más a la ambiciosa</option></select></div>'+
-  '<p class="cn">No es una IA que razone: es un optimizador que usa las probabilidades del modelo y, si las hay, las cuotas de Winamax. No sabe de noticias ni de bajas.</p></div><div id="cr">'+cbHtml()+'</div>';
+  '<p class="cn">No es una IA que razone: busca las más probables que llegan a cada cuota. Ninguna tiene ventaja sobre la casa: a la larga, las combinadas pierden dinero.</p></div><div id="cr">'+cbHtml()+'</div>';
 }
 function cbText(){
   const t=['Presupuesto de hoy: '+f2(num(S.budget))+' €. Combinadas propuestas por un modelo estadístico:'];
@@ -773,35 +779,19 @@ function statBlock(title,s,intro){
   (s.bk&&s.bk.length?'<p class="cn">Doble oportunidad: lo que decía el modelo frente a lo que acertó. Si las barras van parejas, es honesto.</p>'+calChart(s.bk)+'<details><summary>Ver tabla</summary><table class="tb"><thead><tr><th>Prob. doble oportunidad</th><th>Partidos</th><th>Decía</th><th>Acertó</th></tr></thead><tbody>'+rows+'</tbody></table></details>':'')+
   (s.o25?'<p class="cn">Más de 2,5 goles: el modelo decía '+q(s.o25.p)+' % de media y ocurrió en el '+q(s.o25.h)+' %.</p>':'')+'</div>';
 }
-function valueSim(){
-  if(!H||!H.length)return null;
-  let n=0,w=0,pf=0;
-  H.forEach(e=>{
-    if(!e.res||!e.od||!e.p)return;
-    const g=e.g||{},r=e.res,t=r[0]+r[1];
-    const hit={'1':r[0]>r[1],'X':r[0]===r[1],'2':r[0]<r[1],o25:t>2.5,u25:t<2.5};
-    const P={'1':e.p[0],'X':e.p[1],'2':e.p[2],o25:g.o25,u25:g.o25!=null?1-g.o25:null};
-    OK.forEach(k=>{const o=e.od[k],p=P[k];if(!(o>1)||p==null||p*o-1<.05)return;n++;if(hit[k]){w++;pf+=o-1}else pf-=1});
-  });
-  return{n,w,pf};
-}
-function valueBlock(){
-  const v=valueSim(),src=(D.src||{}).odds;
-  let b='<div class="box"><h3>Simulación de las apuestas con valor</h3><p>Qué habría pasado apostando 1 € a cada pick con ventaja del 5 % o más, con la cuota de Winamax guardada antes del partido. Es la prueba de fuego: si es negativa, la «ventaja» era un espejismo.</p>';
-  if(srcOff(src)&&(!v||!v.n))return b+'<p>Necesita las cuotas automáticas (clave de The Odds API, paso opcional del README).</p></div>';
-  if(!v||!v.n)return b+'<p>Todavía no hay partidos con cuota guardada y resultado. Se irá llenando sola.</p></div>';
-  const roi=v.pf/v.n;
-  b+='<div class="st"><div><small>Apuestas</small><b>'+v.n+'</b></div><div><small>Aciertos</small><b>'+Math.round(v.w/v.n*100)+' %</b></div><div><small>Balance</small><b style="color:var(--'+(v.pf>=0?'acc':'bad')+')">'+(v.pf>=0?'+':'−')+f2(Math.abs(v.pf))+' €</b></div></div><p>Rentabilidad por euro apostado: <b>'+(roi>=0?'+':'−')+f1(Math.abs(roi)*100)+' %</b>.'+(v.n<100?' Con menos de 100 apuestas el azar domina: no concluyas nada todavía.':'')+'</p></div>';
-  return b;
+function marketBlock(){
+  const v=(D.model||{}).vs;if(!v)return'';
+  const q=x=>f1(x*100)+' %',d3=x=>x.toFixed(3).replace('.',',');
+  return'<div class="box"><h3>Mi modelo contra las casas</h3><p>Los mismos '+v.n+' partidos de esta temporada, pronosticados por mi modelo y por las cuotas de una casa sin su margen.</p><table class="od"><thead><tr><th></th><th>Acierta favorito</th><th>Error</th></tr></thead><tbody><tr><td>Mi modelo</td><td>'+q(v.fmodel)+'</td><td>'+d3(v.model)+'</td></tr><tr><td>Las cuotas</td><td>'+q(v.fmarket)+'</td><td>'+d3(v.market)+'</td></tr></tbody></table><p>'+(v.market<v.model?'Las cuotas aciertan más. Por eso, cuando las hay, la app parte de ellas y usa mi modelo como segunda opinión.':'Esta temporada mi modelo va por delante, pero en las pruebas largas ganan las cuotas.')+'</p>'+
+  (v.roi!=null?'<p>¿Y apostar cuando mi modelo ve ventaja? '+v.bets+' apuestas de 1 €, '+v.won+' aciertos: <b style="color:var(--'+(v.roi>=0?'ok':'bad')+')">'+(v.roi>=0?'+':'−')+f1(Math.abs(v.roi)*100)+' %</b> del dinero apostado.'+(v.roi<0?' Pierde dinero, así que he quitado la etiqueta «Con valor».':'')+'</p>':'')+'</div>';
 }
 function trackHtml(){
   loadH();
   const st=D.stats||{},m=D.model||{};
-  let h=statBlock('Prueba con la temporada',st.backtest,'El modelo predice cada partido ya jugado usando solo lo que pasó antes. Es la forma honesta de saber si funciona sin esperar meses.');
+  let h=statBlock('Prueba con la temporada',st.backtest,'Mi modelo, sin mirar cuotas, predice cada partido ya jugado usando solo lo que pasó antes. Es la forma honesta de saber si funciona sin esperar meses.');
   h+=statBlock('Predicciones en directo',st.live,'Las que la app congela antes de cada partido y comprueba después. Es lo que vale de verdad.');
-  h+=valueBlock();
-  if(m.T!=null)h+='<div class="box"><h3>Lo que ha aprendido</h3><p>Cada actualización recalcula la fuerza de cada equipo y ajusta dos parámetros con los resultados ('+(m.n_cal||0)+' partidos): nitidez '+f2(m.T)+' y sesgo de empates '+f2(m.b)+'. Con menos de 60 partidos no toca nada.</p></div>';
-  if(m.ml){const q=m.ml;h+='<div class="box"><h3>Modelo propio (aprende solo)</h3><p>'+(q.used?'<b>En uso.</b> ':'<b>En observación.</b> ')+(q.why||'')+'</p>'+(q.n_test?'<p>Prueba con '+q.n_test+' partidos que no vio al entrenar: error del modelo propio '+f2(q.brier_ml)+' frente a '+f2(q.brier_poisson)+' del Poisson (menos es mejor).</p>':'')+'<p>Se reentrena en cada actualización con Elo, forma, goles y descanso. Solo sustituye al Poisson si lo supera.</p></div>'}
+  h+=marketBlock();
+  if(m.T!=null)h+='<div class="box"><h3>Lo que ha aprendido</h3><p>En cada actualización recalcula la fuerza de todos los equipos con tres temporadas de goles y tiros a puerta, y corrige su confianza con '+(m.n_cal||0)+' partidos ya jugados: nitidez '+f2(m.T)+' y ajuste de empates '+f2(m.b)+'.</p></div>';
   return h;
 }
 function viewR(){
@@ -822,8 +812,8 @@ function viewI(){
   const notif=('Notification' in window)?'<button class="btn '+(S.notify?'':'g')+'" data-act="notif" style="width:100%;margin-top:8px">'+(S.notify?'Avisos activados (desactivar)':'Activar avisos 30 min antes')+'</button><p class="cn">Funcionan solo con la app abierta o en segundo plano: sin un servidor propio, el móvil no puede avisarte con la app cerrada.</p>':'';
   return'<div class="box"><h3>Instalar en el móvil</h3><p>En Chrome abre el menú de los tres puntos y elige «Instalar app» o «Añadir a pantalla de inicio». Queda como una app más, con su icono, y funciona sin conexión con los últimos datos.</p>'+(installEv?'<button class="btn" data-act="install" style="width:100%;margin-top:6px">Instalar ahora</button>':'')+notif+'</div>'+
   '<div class="box"><h3>Estado de las fuentes</h3>'+row('Resultados','football-data.org · '+nl)+row('Córners, tarjetas y tiros',esc(sr.fd||'sin datos'))+row('Bajas (API-Football)',srcOff(sr.af)?'no configurada (opcional)':esc(sr.af))+row('Copas (Odds API)',esc(sr.cups||'sin datos'))+row('Cuotas Winamax',srcOff(sr.odds)?'no configurada (opcional)':esc(sr.odds))+'<p class="cn">Las fuentes opcionales se activan guardando su clave gratis como secreto en GitHub. Los pasos están en el README.</p></div>'+
-  '<div class="box"><h3>Cómo funciona</h3><ul><li><b>Modelo:</b> goles de Poisson con ataque y defensa de cada equipo y ventaja de local. De ahí salen el 1X2, la doble oportunidad, los goles y los dos marcan.</li><li><b>Aprende solo:</b> cada día GitHub ejecuta el motor, que reajusta los equipos, compara sus predicciones con lo que pasó, corrige su nitidez y entrena un modelo propio que solo usa si gana en partidos nuevos. No necesita Claude ni tu móvil encendido.</li><li><b>Forma, Elo y duelos:</b> se calculan con los resultados de cada competición.</li><li><b>Cuota mínima:</b> cuota justa (1 ÷ probabilidad) más un 5 %. Si la casa paga menos, no compensa.</li></ul></div>'+
-  '<div class="box"><h3>Límites</h3><ul><li>Las bajas, los córners y las cuotas dependen de claves opcionales. API-Football gratis da 100 peticiones al día y puede no cubrir la temporada en curso; los córners se completan poco a poco.</li><li>Las cuotas son de Winamax Francia (The Odds API, 500 créditos al mes, una descarga al día). No hay córners ni MyMatch de Winamax.</li><li>No hay noticias ni una IA que razone: eso exige una API de pago. «Copiar análisis» en cada ficha te deja el resumen listo para pegarlo en cualquier asistente.</li><li>Los marcadores del plan gratis de football-data.org llegan con retraso.</li><li>Las casas usan modelos muy buenos: este no tiene por qué batirlos. Apostar a ciegas pierde dinero por el margen de la casa.</li></ul></div>'+
+  '<div class="box"><h3>Cómo funciona</h3><ul><li><b>Pronóstico:</b> cuando hay cuotas, la app parte de ellas sin el margen de la casa, porque en las pruebas nada acertó más. Si aún no hay, usa su propio modelo.</li><li><b>Mi modelo:</b> mide el ataque y la defensa de cada equipo con tres temporadas de goles y tiros a puerta. Lo elegí comparando 16 versiones en 8.371 partidos.</li><li><b>Aprende solo:</b> dos veces al día GitHub ejecuta el motor, añade los resultados nuevos y vuelve a medirse contra las casas (pestaña Historial). No necesita Claude ni tu móvil encendido.</li><li><b>Forma, Elo y duelos:</b> se calculan con los resultados de cada competición.</li><li><b>Cuota mínima:</b> cuota justa (1 ÷ probabilidad) más un 5 %. Si la casa paga menos, no compensa.</li></ul></div>'+
+  '<div class="box"><h3>Límites</h3><ul><li>No hay datos de bajas: la fuente gratuita no está configurada. Las cuotas suelen recogerlas cuando se conocen.</li><li>Las cuotas son de Winamax Francia (The Odds API, 500 créditos al mes, una descarga al día). No hay córners ni MyMatch de Winamax.</li><li>No hay noticias ni una IA que razone: eso exige una API de pago. «Copiar análisis» en cada ficha te deja el resumen listo para pegarlo en cualquier asistente.</li><li>Los marcadores del plan gratis de football-data.org llegan con retraso.</li><li>Esta app no gana a las casas de apuestas, y lo he comprobado. Sirve para entender los partidos, no para ganar dinero.</li></ul></div>'+
   '<div class="box"><h3>Juego responsable</h3><p>Solo mayores de 18. Apuesta solo dinero que puedas perder, fija un límite y no intentes recuperar pérdidas. Si el juego te preocupa, tienes ayuda gratuita en <b>jugarbien.es</b>.</p></div>';
 }
 

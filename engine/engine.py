@@ -14,6 +14,8 @@ import json, math, os, sys, time, urllib.request, urllib.error
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import extras
 import cups
+import fdco
+import modelo
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 
@@ -199,9 +201,6 @@ def learn_calibration(entries):
     return round(best[1], 2), round(best[2], 2)
 
 
-NF = 4  # número de variables del modelo propio
-
-
 def build_features(ms):
     """Variables de cada partido con lo que se sabía ANTES de jugarse (Elo, forma, goles, descanso)."""
     elo = defaultdict(lambda: 1500.0)
@@ -228,56 +227,6 @@ def build_features(ms):
             gds[h].append(m['hg'] - m['ag']); gds[a].append(m['ag'] - m['hg'])
             last[h] = last[a] = m['t']
     return out, dict(elo)
-
-
-def ml_probs(raw, x, W):
-    z = [math.log(max(1e-6, raw[k])) + sum(W[k][j] * x[j] for j in range(NF)) + W[k][NF] for k in range(3)]
-    mx = max(z)
-    e = [math.exp(v - mx) for v in z]
-    s = sum(e)
-    return [v / s for v in e]
-
-
-def train_ml(entries, iters=300, lr=0.5, lam=0.02):
-    """Regresión logística multinomial con el Poisson como punto de partida (offset) y L2."""
-    W = [[0.0] * (NF + 1) for _ in range(3)]
-    n = len(entries)
-    for _ in range(iters):
-        G = [[0.0] * (NF + 1) for _ in range(3)]
-        for e in entries:
-            p = ml_probs(e['raw'], e['x'], W)
-            o = outcome(*e['res'])
-            xx = e['x'] + [1.0]
-            for k in range(3):
-                d = p[k] - (1 if k == o else 0)
-                for j in range(NF + 1):
-                    G[k][j] += d * xx[j]
-        for k in range(3):
-            for j in range(NF + 1):
-                W[k][j] -= lr * (G[k][j] / n + lam * W[k][j])
-    return [[round(v, 4) for v in row] for row in W]
-
-
-def choose_ml(entries):
-    """Entrena con el 70 % más antiguo y compara con el Poisson en el 30 % reciente (que no ha visto)."""
-    info = {'used': False, 'n': len(entries)}
-    if len(entries) < MIN_ML:
-        info['why'] = f'Faltan partidos ({len(entries)}/{MIN_ML}).'
-        return None, info
-    es = sorted(entries, key=lambda e: e['t'])
-    cut = int(len(es) * 0.7)
-    tr, te = es[:cut], es[cut:]
-    W = train_ml(tr)
-    T, b = learn_calibration(tr)
-    bm = sum(brier(ml_probs(e['raw'], e['x'], W), outcome(*e['res'])) for e in te) / len(te)
-    bp = sum(brier(calibrate(e['raw'], T, b), outcome(*e['res'])) for e in te) / len(te)
-    info.update({'n_test': len(te), 'brier_ml': round(bm, 4), 'brier_poisson': round(bp, 4)})
-    if bm < bp - ML_GAIN:
-        info['used'] = True
-        info['why'] = 'Gana al Poisson en partidos que no había visto.'
-        return train_ml(es), info
-    info['why'] = 'Aún no supera al Poisson en partidos nuevos; sigue usándose el Poisson.'
-    return None, info
 
 
 def buckets(pairs):
@@ -385,13 +334,45 @@ def load(path, default):
         return default
 
 
+def model_for(lg, ms, now):
+    """Modelo de la liga con tres temporadas. Devuelve (modelo, clave de cada equipo, filas) o None."""
+    if lg not in fdco.CODES:
+        return None
+    rows, cur = fdco.download(lg, now)
+    if not rows or cur < 20:
+        return None
+    R = [{'d': r['d'].toordinal(), 's': r['yr'], 'h': extras.norm_name(r['h']), 'a': extras.norm_name(r['a']),
+          'g': r['g'], 'sot': r['sot'], 'od': r['od']} for r in rows]
+    pool = {t for r in R if r['s'] == 2 for t in (r['h'], r['a'])}
+    keys = {}
+    for m in ms:
+        for i, a, b in ((m['hid'], m['hn'], m['hf']), (m['aid'], m['an'], m['af'])):
+            if i not in keys:
+                keys[i] = extras.best(a, pool) or extras.best(b, pool)
+    if len({k for k in keys.values() if k}) < sum(1 for k in keys.values() if k):
+        print(lg, 'dos equipos emparejados con el mismo nombre', keys, file=sys.stderr)
+        return None
+    # resultados que football-data.org ya tiene y los CSV todavía no
+    have = {(r['h'], r['a']) for r in R if r['s'] == 2}
+    extra = 0
+    for m in ms:
+        h, a = keys.get(m['hid']), keys.get(m['aid'])
+        if m['fin'] and h and a and (h, a) not in have:
+            R.append({'d': m['t'].toordinal(), 's': 2, 'h': h, 'a': a, 'g': (m['hg'], m['ag']), 'sot': None, 'od': None})
+            extra += 1
+    R.sort(key=lambda r: r['d'])
+    lost = [m['hn'] for m in ms if not keys.get(m['hid'])]
+    print(f'{lg}: {len(R)} partidos, {extra} recientes añadidos, sin emparejar: {sorted(set(lost))}')
+    return modelo.fit(R, now.toordinal() + 1), keys, R
+
+
 def main(raw_by_lg, now=None, out_dir=OUT):
     now = now or datetime.now(timezone.utc)
     hist_path = os.path.join(out_dir, 'history.json')
     hist = load(hist_path, [])
     by_id = {h['id']: h for h in hist}
-    bt_all, matches_out, ok_leagues, notes = [], [], [], {}
-    models = {}
+    matches_out, ok_leagues, notes = [], [], {}
+    models, new, E, old_bt = {}, {}, [], []
     for lg, raw in raw_by_lg.items():
         if not raw:
             notes[lg] = 'No se pudieron bajar los datos de esta liga hoy.'
@@ -403,10 +384,39 @@ def main(raw_by_lg, now=None, out_dir=OUT):
             continue
         ok_leagues.append(lg)
         feats, elo = build_features(ms)
-        bt_all += backtest(ms, feats)
         models[lg] = (fit(fin, now), ms, feats, elo, build_info(fin), fin)
-    T, b = learn_calibration(bt_all)
-    W, ml_info = choose_ml([e for e in bt_all if e.get('x')])
+        try:
+            new[lg] = model_for(lg, ms, now)
+        except Exception as e:
+            print(lg, 'modelo nuevo:', repr(e), file=sys.stderr)
+            new[lg] = None
+        if new[lg]:
+            E += modelo.backtest(new[lg][2], 1)
+        else:
+            old_bt += backtest(ms)
+    # la calibración que se usa sale de todo; la que se examina, solo de la temporada anterior
+    c = modelo.learn(E)
+    c0 = modelo.learn([e for e in E if e['s'] == 1])
+    EV = [e for e in E if e['s'] == 2]
+    epoch = datetime(1, 1, 1, tzinfo=timezone.utc)
+    bt_all = [{'raw': modelo.cal(e['raw'], c0[0], c0[1]), 'g': {'o25': modelo.cal2(e['o25'], c0[2], c0[3])}, 'base': e['base'], 'res': e['res'],
+               't': (epoch + timedelta(days=e['d'] - 1)).strftime('%Y-%m-%dT%H:%M:%SZ')} for e in EV]
+    if not bt_all:
+        bt_all = old_bt  # sin los CSV solo queda el modelo sencillo
+    T, b = learn_calibration(old_bt)
+    if len(old_bt) < 400:
+        T, b = min(T, 0.8), max(b, 0.0)  # con una sola temporada el modelo antiguo peca de optimista
+
+    def own(lg, hid, aid):
+        """Lo que dice el modelo propio, ya calibrado: ([1, X, 2], más de 2,5) o None."""
+        x = new.get(lg)
+        if x:
+            r = modelo.raw(x[0], x[1].get(hid), x[1].get(aid))
+            if r:
+                return modelo.cal(r[0], c[0], c[1]), modelo.cal2(r[1], c[2], c[3])
+        pr = predict(models[lg][0], hid, aid)
+        return (calibrate(pr['raw'], T, b), modelo.cal2(pr['g']['o25'], 0.4, 0.1)) if pr else None
+
     horizon = now + timedelta(days=8)
     for lg, (model, ms, feats, elo, info, fin_l) in models.items():
         for m in sorted(ms, key=lambda x: x['t']):
@@ -415,26 +425,17 @@ def main(raw_by_lg, now=None, out_dir=OUT):
                 if h is not None and not h.get('res'):
                     h['res'] = [m['hg'], m['ag']]
                 if now - m['t'] <= timedelta(days=2):
-                    matches_out.append({'id': m['id'], 'lg': lg, 'hn': m['hn'], 'an': m['an'], 't': m['t'].strftime('%Y-%m-%dT%H:%M:%SZ'), 's': 'final', 'sc': [m['hg'], m['ag']]})
+                    matches_out.append({'id': m['id'], 'lg': lg, 'hn': m['hn'], 'an': m['an'], 't': m['t'].strftime('%Y-%m-%dT%H:%M:%SZ'), 's': 'final', 'sc': [m['hg'], m['ag']], 'hc': m.get('hc'), 'ac': m.get('ac')})
                 continue
             if m['t'] > horizon or m['t'] < now - timedelta(hours=4):
                 continue
-            pr = predict(model, m['hid'], m['aid'])
-            if not pr:
+            pm = own(lg, m['hid'], m['aid'])
+            if not pm:
                 continue
-            x = feats.get(m['id'])
-            if W and x:
-                p = [round(v, 4) for v in ml_probs(pr['raw'], x, W)]
-            else:
-                p = [round(v, 4) for v in calibrate(pr['raw'], T, b)]
-            e = by_id.get(m['id'])
-            if e is None and m['t'] - now <= timedelta(hours=FREEZE_H):
-                e = {'id': m['id'], 'lg': lg, 'h': m['hn'], 'a': m['an'], 't': m['t'].strftime('%Y-%m-%dT%H:%M:%SZ'),
-                     'raw': [round(x, 4) for x in pr['raw']], 'p': p, 'src': 'ml' if (W and x) else 'poisson', 'g': {k: round(v, 4) for k, v in pr['g'].items()}, 'base': [round(x, 4) for x in model['base']]}
-                hist.append(e); by_id[m['id']] = e
+            xg, g, ml = modelo.goals(*pm)
             matches_out.append({'id': m['id'], 'lg': lg, 'hn': m['hn'], 'an': m['an'], 't': m['t'].strftime('%Y-%m-%dT%H:%M:%SZ'),
-                                's': 'live' if m['status'] in ('IN_PLAY', 'PAUSED') else 'scheduled', 'p': p, 'hc': m.get('hc'), 'ac': m.get('ac'),
-                                'g': {k: round(v, 4) for k, v in pr['g'].items()}, 'xg': [round(x, 2) for x in pr['xg']], 'ml': pr['ml'],
+                                's': 'live' if m['status'] in ('IN_PLAY', 'PAUSED') else 'scheduled', 'p': [round(v, 4) for v in pm[0]], 'by': 'modelo',
+                                'hc': m.get('hc'), 'ac': m.get('ac'), 'g': g, 'xg': [round(x, 2) for x in xg], 'ml': ml, '_o': pm[1],
                                 'd': {'h': team_d(m['hid'], info, elo, m['t'], lg != 'CL'), 'a': team_d(m['aid'], info, elo, m['t'], lg != 'CL'),
                                       'h2h': h2h(fin_l, m['hid'], m['aid'])},
                                 '_hf': m['hf'], '_af': m['af']})
@@ -445,7 +446,7 @@ def main(raw_by_lg, now=None, out_dir=OUT):
     okey_ = os.environ.get('ODDS_API_KEY', '').strip()
     if okey_:
         try:
-            src['cups'] = cups.run(okey_, matches_out, models, now, out_dir, extras, predict, calibrate, T, b, team_d, CRESTS)
+            src['cups'] = cups.run(okey_, matches_out, models, now, out_dir, extras, own, team_d, CRESTS)
         except Exception as e:
             src['cups'] = 'error: ' + str(e)[:100]
     else:
@@ -455,16 +456,28 @@ def main(raw_by_lg, now=None, out_dir=OUT):
             k_ = extras.best(r_['n'], CRESTS.keys())
             if k_:
                 r_['cr'] = CRESTS[k_]
+    base = (E and [sum(e['base'][i] for e in EV or E) / len(EV or E) for i in range(3)]) or [0.44, 0.26, 0.30]
     for m in matches_out:
-        m.pop('_hf', None); m.pop('_af', None)
-        e = by_id.get(m['id'])
-        if e is not None and m.get('od') and 'od' not in e:
-            e['od'] = {k: v for k, v in m['od'].items() if k != 't'}
+        for k in ('_hf', '_af', '_o', '_pm'):
+            m.pop(k, None)
+        t = pdt(m['t'])
+        # se guarda la última predicción antes del pitido inicial; después ya no se toca
+        if m['s'] == 'scheduled' and not m.get('cup') and now < t and t - now <= timedelta(hours=FREEZE_H):
+            e = by_id.get(m['id'])
+            if e is None:
+                e = {'id': m['id']}
+                hist.append(e); by_id[m['id']] = e
+            e.update({'lg': m['lg'], 'h': m['hn'], 'a': m['an'], 't': m['t'], 'p': m['p'], 'src': m['by'], 'g': m['g'], 'base': [round(x, 4) for x in base]})
+            e.pop('raw', None)
+            if m.get('pm'):
+                e['pm'] = m['pm']
+            if m.get('od'):
+                e['od'] = {k: v for k, v in m['od'].items() if k != 't'}
     hist = hist[-3000:]
     live = [h for h in hist if h.get('res') and h.get('p')]
     data = {
         'generated': now.strftime('%Y-%m-%dT%H:%M:%SZ'),
-        'leagues': ok_leagues, 'notes': notes, 'model': {'T': T, 'b': b, 'n_cal': len(bt_all), 'ml': ml_info}, 'src': src, 'tables': extras.TABLES, 'scorers': {k: v[:15] for k, v in extras.SCORERS.items()},
+        'leagues': ok_leagues, 'notes': notes, 'model': {'v': 2, 'T': c[0], 'b': c[1], 'n_cal': len(E), 'vs': modelo.versus(EV, c0)}, 'src': src, 'tables': extras.TABLES, 'scorers': {k: v[:15] for k, v in extras.SCORERS.items()},
         'stats': {'backtest': stats(bt_all, 'raw'), 'live': stats([dict(h, raw=h['p']) for h in live], 'raw')},
         'matches': sorted(matches_out, key=lambda x: x['t']),
     }
@@ -484,4 +497,9 @@ if __name__ == '__main__':
     if not any(raw.values()):
         sys.exit('No se pudo bajar ninguna liga: no cambio nada.')
     d = main(raw)
-    print(f"OK: {len(d['matches'])} partidos, ligas {d['leagues']}, calibración T={d['model']['T']} b={d['model']['b']}, modelo propio: {d['model']['ml']['why']}")
+    print(f"OK: {len(d['matches'])} partidos, ligas {d['leagues']}, calibración T={d['model']['T']} b={d['model']['b']}, contra el mercado: {d['model']['vs']}")
+    print('fuentes', d['src'])
+    print('prueba', {k: v for k, v in d['stats']['backtest'].items() if k not in ('wk', 'bk')})
+    for m in d['matches']:
+        if m['s'] != 'final':
+            print(m['lg'], m['hn'], '-', m['an'], m['by'], m['p'], m.get('pm'), m['g'], m['xg'], m['ml'])
