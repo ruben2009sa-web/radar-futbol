@@ -363,6 +363,8 @@ def model_for(lg, ms, now):
     R.sort(key=lambda r: r['d'])
     lost = [m['hn'] for m in ms if not keys.get(m['hid'])]
     print(f'{lg}: {len(R)} partidos, {extra} recientes añadidos, sin emparejar: {sorted(set(lost))}')
+    nm = {i: n for m in ms for i, n in ((m['hid'], m['hn']), (m['aid'], m['an']))}
+    print('   emparejados:', ', '.join(f'{nm[i]}={k}' for i, k in keys.items() if k and k != extras.norm_name(nm[i])))
     return modelo.fit(R, now.toordinal() + 1), keys, R
 
 

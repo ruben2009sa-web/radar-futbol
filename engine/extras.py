@@ -27,7 +27,12 @@ TABLES = {}   # clasificaciones completas (las rellena fdco); el motor las vuelc
 STOP = {'fc', 'cf', 'afc', 'sc', 'ud', 'cd', 'sv', 'vfl', 'vfb', 'fsv', 'fk', 'ac', 'as', 'ss', 'ssc', 'us', 'club', 'de',
         'the', 'calcio', '1899', '1907', '04', '05', '09', '1846', '1900'}
 ALIAS = {'spurs': 'tottenham', 'wolves': 'wolverhampton', 'man utd': 'manchester united', 'man united': 'manchester united',
-         'man city': 'manchester city', 'nottm forest': 'nottingham forest', 'psg': 'paris saint germain'}
+         'man city': 'manchester city',
+         # así escribe football-data.co.uk a equipos que si no se confunden con otros
+         'ath madrid': 'atletico madrid', 'atleti': 'atletico madrid', 'ath bilbao': 'athletic', 'athletic club': 'athletic', 'athletic bilbao': 'athletic',
+         'paris sg': 'paris saint germain', 'sp lisbon': 'sporting', 'sporting cp': 'sporting', 'sporting lisbon': 'sporting',
+         'sporting clube de portugal': 'sporting', 'sp gijon': 'sporting gijon', 'sp braga': 'braga', 'sporting clube de braga': 'braga',
+         'guimaraes': 'vitoria', 'vitoria sc': 'vitoria', 'vitoria guimaraes': 'vitoria', 'nijmegen': 'nec', 'nec nijmegen': 'nec', 'nottm forest': 'nottingham forest', 'psg': 'paris saint germain'}
 
 
 def _http(url, headers=None, timeout=40):
