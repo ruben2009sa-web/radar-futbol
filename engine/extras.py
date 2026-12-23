@@ -261,6 +261,7 @@ def fetch_odds(key, leagues, prev, now):
 
 
 def attach_odds(matches, ev, stamp):
+    import modelo
     for m in matches:
         if m['s'] == 'final':
             continue
@@ -277,6 +278,14 @@ def attach_odds(matches, ev, stamp):
             if best(e['h'], hs) and best(e['a'], as_):
                 m['od'] = {k: e[k] for k in ('1', 'X', '2', 'o25', 'u25') if k in e}
                 m['od']['t'] = stamp
+                o = m['od']
+                if all(o.get(k, 0) > 1 for k in ('1', 'X', '2')) and m.get('p'):
+                    # hay cuotas: manda el mercado sin su margen y lo del modelo queda como segunda opinión
+                    m['pm'] = m['p']
+                    p = modelo.fair([o['1'], o['X'], o['2']])
+                    o25 = modelo.fair([o['o25'], o['u25']])[0] if o.get('o25', 0) > 1 and o.get('u25', 0) > 1 else m.get('_o')
+                    xg, m['g'], m['ml'] = modelo.goals(p, o25)
+                    m['p'], m['xg'], m['by'] = [round(v, 4) for v in p], [round(x, 2) for x in xg], 'mercado'
                 break
 
 
@@ -330,13 +339,6 @@ def enrich(matches, out_dir, now):
             st['fd'] = fdco.attach(up, now, tables=TABLES)
         except Exception as e:
             st['fd'] = 'error: ' + str(e)[:100]
-    if up:
-        try:
-            import scorers
-            st['sc'], sd = scorers.run(up, out_dir, now)
-            SCORERS.update(sd)
-        except Exception as e:
-            st['sc'] = 'error: ' + str(e)[:100]
     okey = os.environ.get('ODDS_API_KEY', '').strip()
     if okey and up:
         opath = os.path.join(out_dir, 'odds.json')
@@ -351,4 +353,11 @@ def enrich(matches, out_dir, now):
             attach_odds(up, ev, stamp)
         n = sum(1 for m in up if m.get('od'))
         st['odds'] = (s if s.startswith('error') else f'{s} · cuotas en {n} partidos' + (f' · créditos restantes {rem:g}' if rem is not None else ''))
+    if up:
+        try:
+            import scorers
+            st['sc'], sd = scorers.run(up, out_dir, now)
+            SCORERS.update(sd)
+        except Exception as e:
+            st['sc'] = 'error: ' + str(e)[:100]
     return st

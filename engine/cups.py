@@ -1,12 +1,14 @@
 """Copas (Copa del Rey, Supercopa, FA Cup...) con The Odds API: partidos y cuotas.
 
 football-data.org gratis no incluye copas, así que los partidos salen de The Odds API.
-Si los dos equipos juegan en la misma liga que ya modelamos, se usa el modelo de esa liga.
-Si no (equipos de categorías inferiores), las probabilidades salen de las cuotas sin margen de la casa.
+Las probabilidades salen de las cuotas de varias casas sin su margen. Si los dos equipos juegan en la misma
+liga, se añade también lo que dice el modelo propio.
 Una descarga cada 20 h como mucho; el descubrimiento de competiciones (/sports) no gasta créditos.
 """
-import json, math, os, re, urllib.error, urllib.parse, urllib.request
-from datetime import datetime, timedelta, timezone
+import json, os, re, urllib.error, urllib.parse, urllib.request
+from datetime import datetime, timedelta
+
+import modelo
 
 ODDS = 'https://api.the-odds-api.com/v4'
 EVERY_H = 20
@@ -107,32 +109,7 @@ def market_probs(bks):
     return [x / n for x in acc] if n else None
 
 
-def fit_lambdas(predict, p, o25=None):
-    """Busca las medias de goles cuyo Poisson se parezca más a las probabilidades del mercado."""
-    def err(lh, la):
-        pr = predict({'att': {'h': 1, 'a': 1}, 'df': {'h': 1, 'a': 1}, 'mu_h': lh, 'mu_a': la}, 'h', 'a')
-        e = sum((pr['raw'][i] - p[i]) ** 2 for i in range(3))
-        if o25:
-            e += (pr['g']['o25'] - o25) ** 2
-        return e
-    best = (9, 1.3, 1.1)
-    for i in range(1, 36):
-        for j in range(1, 36):
-            lh, la = i * 0.1, j * 0.1
-            e = err(lh, la)
-            if e < best[0]:
-                best = (e, lh, la)
-    _, bh, ba = best
-    for dh in (-.05, 0, .05):
-        for da in (-.05, 0, .05):
-            lh, la = max(.1, bh + dh), max(.1, ba + da)
-            e = err(lh, la)
-            if e < best[0]:
-                best = (e, lh, la)
-    return best[1], best[2]
-
-
-def run(key, matches_out, models, now, out_dir, extras, predict, calibrate, T, b, team_d, crests=None):
+def run(key, matches_out, models, now, out_dir, extras, own, team_d, crests=None):
     """Añade los partidos de copas a matches_out. models: liga -> (modelo, ms, feats, elo, info, fin)."""
     path = os.path.join(out_dir, 'cups.json')
     try:
@@ -166,8 +143,8 @@ def run(key, matches_out, models, now, out_dir, extras, predict, calibrate, T, b
         for lg, d in teams.items():
             if lg == 'CL':
                 continue
-            hid = next((i for i, (a, f) in d.items() if extras.best(e['h'], [extras.norm_name(a), extras.norm_name(f)])), None)
-            aid = next((i for i, (a, f) in d.items() if extras.best(e['a'], [extras.norm_name(a), extras.norm_name(f)])), None)
+            pool = {extras.norm_name(x): i for i, af in d.items() for x in af if x}
+            hid, aid = pool.get(extras.best(e['h'], pool)), pool.get(extras.best(e['a'], pool))
             if hid is not None and aid is not None and hid != aid:
                 found = (lg, hid, aid)
                 break
@@ -176,33 +153,28 @@ def run(key, matches_out, models, now, out_dir, extras, predict, calibrate, T, b
         row = {'id': f"{e['cp']}{t.strftime('%y%m%d')}{extras.norm_name(e['h'])[:6]}{extras.norm_name(e['a'])[:6]}".replace(' ', ''),
                'lg': e['cp'], 'hn': e['h'], 'an': e['a'], 't': t.strftime('%Y-%m-%dT%H:%M:%SZ'),
                's': 'live' if t < now else 'scheduled', 'cup': 1}
+        pm = ov25 = None
         if found:
             lg, hid, aid = found
             model, ms, feats, elo, info, fin = models[lg]
-            pr = predict(model, hid, aid)
-            if not pr:
-                found = None
-        if found:
-            row['p'] = [round(v, 4) for v in calibrate(pr['raw'], T, b)]
-            row['d'] = {'h': team_d(hid, info, elo, t, False), 'a': team_d(aid, info, elo, t, False), 'h2h': []}
-            row['mk'] = 0
-            n += 1
-        elif mp:
-            o25 = None
-            ov = [1 / x['o25'] / (1 / x['o25'] + 1 / x['u25']) for x in e['bk'] if 'o25' in x and 'u25' in x]
-            if ov:
-                o25 = sum(ov) / len(ov)
-            lh, la = fit_lambdas(predict, mp, o25)
-            pr = predict({'att': {'h': 1, 'a': 1}, 'df': {'h': 1, 'a': 1}, 'mu_h': lh, 'mu_a': la}, 'h', 'a')
-            row['p'] = [round(v, 4) for v in mp]
-            row['d'] = {'h': {}, 'a': {}, 'h2h': []}
-            row['mk'] = 1
-            nm += 1
-        else:
+            pm = own(lg, hid, aid)
+        if not (pm or mp):
             continue
-        row['g'] = {k: round(v, 4) for k, v in pr['g'].items()}
-        row['xg'] = [round(x, 2) for x in pr['xg']]
-        row['ml'] = pr['ml']
+        ov = [modelo.fair([x['o25'], x['u25']])[0] for x in e['bk'] if 'o25' in x and 'u25' in x]
+        o25 = sum(ov) / len(ov) if ov else pm[1] if pm else None
+        p = mp or pm[0]
+        row['p'] = [round(v, 4) for v in p]
+        row['by'] = 'mercado' if mp else 'modelo'
+        if pm:
+            row['pm'] = [round(v, 4) for v in pm[0]]
+            row['d'] = {'h': team_d(hid, info, elo, t, False), 'a': team_d(aid, info, elo, t, False), 'h2h': []}
+            n += 1
+        else:
+            row['d'] = {'h': {}, 'a': {}, 'h2h': []}
+            nm += 1
+        row['mk'] = 0 if pm else 1
+        xg, row['g'], row['ml'] = modelo.goals(p, o25)
+        row['xg'] = [round(x, 2) for x in xg]
         if wm:
             row['od'] = {k: wm[k] for k in ('1', 'X', '2', 'o25', 'u25') if k in wm}
             row['od']['t'] = stamp

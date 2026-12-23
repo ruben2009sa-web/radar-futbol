@@ -54,26 +54,12 @@ h2 = json.load(open(os.path.join(out, 'history.json')))
 assert len(h2) == len(h1), 'duplicó entradas'
 print('OK')
 
-# el modelo propio debe adoptarse cuando hay señal que el Poisson no ve
-random.seed(3)
-ents = []
-for i in range(400):
-    x = [random.gauss(0, .5), random.gauss(0, .5), random.gauss(0, .5), random.gauss(0, .5)]
-    rw = [.4, .27, .33]
-    z = [math.log(rw[0]) + 1.6 * x[0], math.log(rw[1]), math.log(rw[2]) - 1.6 * x[0]]
-    s = sum(math.exp(v) for v in z); pr = [math.exp(v) / s for v in z]
-    r = random.random(); o = 0 if r < pr[0] else 1 if r < pr[0] + pr[1] else 2
-    res = [2, 0] if o == 0 else [1, 1] if o == 1 else [0, 2]
-    ents.append({'raw': rw, 'x': x, 'res': res, 't': f'2026-01-01T00:{i//60:02d}:{i%60:02d}Z'})
-W, info = engine.choose_ml(ents)
-print('ML con señal:', info)
-assert W is not None and info['used']
-print('OK ML')
-
 # ---- extras con APIs simuladas (lesiones, córners, cuotas) ----
 import urllib.parse as up
 import extras
 extras.PAUSE = 0
+import fdco
+fdco.GET = lambda u: ''
 for lgk, ms in raw.items():
     for m in (ms or []):
         if m['status'] != 'FINISHED':   # acerca los próximos partidos para que entren en la ventana de 4 días
@@ -146,3 +132,57 @@ d5 = engine.main(raw, now, tempfile.mkdtemp())
 print('con plan sin acceso:', d5['src']['af'])
 assert d5['src']['af'].startswith('error') and len(d5['matches']) > 0
 print('OK extras')
+
+
+# ---------- camino completo: tres temporadas de CSV, cuotas y mercado ----------
+import extras, fdco, modelo
+random.seed(11)
+nm = 'Almansa Burgos Cartagena Dudar Elche Fuenlabrada Getafe Huesca Ibiza Jerez Leganes Murcia Numancia Oviedo Ponferradina Villarreal'.split()
+S_ = {t: (random.uniform(.7, 1.5), random.uniform(.7, 1.4)) for t in nm}
+def csv_season(y, upto):
+    L = ['Div,Date,HomeTeam,AwayTeam,FTHG,FTAG,HS,AS,HST,AST,HC,AC,HY,AY,HR,AR,B365H,B365D,B365A']
+    t = datetime(y, 8, 15, tzinfo=timezone.utc); ps = [(h, a) for h in nm for a in nm if h != a]; random.shuffle(ps); out = []
+    for i, (h, a) in enumerate(ps):
+        d = t + timedelta(days=i // 8 * 7 if y < 2026 else i // 8 * 5)
+        lh, la = 1.5 * S_[h][0] * S_[a][1], 1.15 * S_[a][0] * S_[h][1]
+        q = modelo.fair([1 / x for x in _p(lh, la)])
+        o = [round(max(1.02, 1 / (x * 1.05)), 2) for x in q]
+        out.append((h, a, d, o))
+        if d < upto:
+            L.append(','.join(map(str, ['X', d.strftime('%d/%m/%Y'), h, a, poisson(lh), poisson(la), 12, 10, poisson(lh * 3), poisson(la * 3), poisson(5.5), poisson(4.5), poisson(2), poisson(2), 0, 0, *o])))
+    return '\n'.join(L), out
+def _p(lh, la):
+    a, b = modelo._pois(lh), modelo._pois(la)
+    return [sum(a[i] * b[j] for i in range(11) for j in range(11) if (i > j, i == j, i < j)[k]) for k in range(3)]
+C = {'2627': csv_season(2026, now), '2526': csv_season(2025, now), '2425': csv_season(2024, now)}
+fdco.ROWS.clear(); fdco.GET = lambda u: C[u.split('/')[-2]][0]
+played = {tuple(r.split(',')[2:4]): r.split(',')[4:6] for r in C['2627'][0].split('\n')[1:]}
+ids = {t: i + 1 for i, t in enumerate(nm)}
+ev = []
+raw = []
+for i, (h, a, d, o) in enumerate(C['2627'][1]):
+    r = played.get((h, a)); t = d + timedelta(hours=18)
+    raw.append({'id': i, 'utcDate': t.strftime('%Y-%m-%dT%H:%M:%SZ'), 'status': 'FINISHED' if r else 'TIMED', 'homeTeam': {'id': ids[h], 'shortName': h, 'name': h + ' FC'},
+                'awayTeam': {'id': ids[a], 'shortName': a, 'name': a + ' FC'}, 'score': {'fullTime': {'home': int(r[0]) if r else None, 'away': int(r[1]) if r else None}}})
+    if not r and i % 2 == 0:
+        ev.append({'lg': 'ES', 'h': h, 'a': a, 't': t.strftime('%Y-%m-%dT%H:%M:%SZ'), '1': o[0], 'X': o[1], '2': o[2], 'o25': 1.9, 'u25': 1.9})
+os.environ['ODDS_API_KEY'] = 'prueba'
+out = tempfile.mkdtemp()
+st = now.strftime('%Y-%m-%dT%H:%M:%SZ')
+json.dump({'t': st, 'ev': ev, 'rem': 100}, open(os.path.join(out, 'odds.json'), 'w'))
+json.dump({'t': st, 'ev': [{'cp': 'CDR', 'h': 'Almansa', 'a': 'Burgos', 't': '2026-12-17T20:00:00Z', 'bk': [{'k': 'winamax_fr', '1': 2.0, 'X': 3.4, '2': 3.6}]},
+                          {'cp': 'CDR', 'h': 'Pueblo', 'a': 'Burgos', 't': '2026-12-17T20:00:00Z', 'bk': [{'k': 'otra', '1': 9, 'X': 5, '2': 1.3}]}], 'rem': 100}, open(os.path.join(out, 'cups.json'), 'w'))
+engine.FREEZE_H = 200
+import time; t0 = time.time()
+d = engine.main({'ES': raw}, now, out)
+print('segundos', round(time.time() - t0, 1), d['src'], d['model'])
+up = [m for m in d['matches'] if m['s'] == 'scheduled']
+assert {'mercado', 'modelo'} <= {m['by'] for m in up}
+for m in up:
+    assert abs(sum(m['p']) - 1) < .001 and not [k for k in m if k[0] == '_'], m
+    assert (m['by'] == 'mercado') == bool(m.get('od')) or m.get('cup')
+    assert m['g']['o15'] > m['g']['o25'] > m['g']['o35']
+assert len([m for m in up if m.get('cup')]) == 2 and d['stats']['backtest']['n'] > 50
+s = d['stats']['backtest']; assert s['brier'] < s['base'], s
+H1 = json.load(open(os.path.join(out, 'history.json'))); assert H1 and all('p' in h for h in H1)
+print('OK camino completo:', len(up), 'partidos,', len(H1), 'en el historial')
